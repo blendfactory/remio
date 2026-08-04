@@ -4,21 +4,25 @@ Priority uses MoSCoW: Must, Should, Could, Won't (for MVP).
 
 ## MVP functional requirements
 
-| ID      | Priority | Requirement                                                                                        | Acceptance direction                                           |
-| ------- | -------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| AUTH-01 | Must     | A user can securely sign in and manage active sessions                                             | Strong provider-backed authentication; sessions revocable      |
-| FAM-01  | Must     | A Boss can create a Family, invite/remove Members, and manage roles                                | Every membership change is authorized and audited              |
-| FAM-02  | Must     | Families can request, approve, reject, and revoke a Connection                                     | A Connection alone reveals no Assets                           |
-| AST-01  | Must     | Users can upload supported photos, videos, audio, and documents                                    | Upload is resumable; owner and original integrity are recorded |
-| AST-02  | Must     | An owner can share/unshare an Asset with a Family                                                  | Revocation prevents future access; every read is authorized    |
-| AST-03  | Must     | Assets expose processing state and recoverable failure                                             | Long-running work is asynchronous and idempotent               |
-| EVT-01  | Must     | Authorized users can create Events and add/remove Assets                                           | Asset access remains independently enforced                    |
-| SRCH-01 | Must     | Users can search authorized Assets by filename, metadata, OCR, transcript, and semantic similarity | Results never include unauthorized content or snippets         |
-| AI-01   | Must     | Images/documents can produce OCR and searchable embeddings                                         | Derived data records model/version/provenance                  |
-| AI-02   | Must     | Audio/video can produce transcripts and embeddings                                                 | Language/support limitations are shown                         |
-| MED-01  | Must     | Service creates safe previews, thumbnails, and normalized derivatives                              | Original is retained; derivative lineage and checksum stored   |
-| PRI-01  | Must     | Users can export account-owned data and initiate deletion                                          | Retention/deletion status is visible                           |
-| AUD-01  | Must     | Sensitive membership, sharing, and deletion actions are audited                                    | Audit data is tamper-resistant and access-controlled           |
+| ID      | Priority | Requirement                                                                                        | Acceptance direction                                                              |
+| ------- | -------- | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| AUTH-01 | Must     | A user can securely sign in and manage active sessions                                             | Strong provider-backed authentication; sessions revocable                         |
+| FAM-01  | Must     | A User can belong to multiple Families and choose the active Family context                        | Membership and active context never imply cross-Family access                     |
+| FAM-02  | Must     | Every Family has at least one Boss and may have multiple Bosses; roles are Boss or Member only     | Removing/demoting the last Boss is rejected; there is no Guest role               |
+| FAM-03  | Must     | A Boss can create a Family, invite/remove Members, and manage roles                                | Every membership change is authorized and audited                                 |
+| FAM-04  | Must     | Families can request, approve, reject, and revoke a Connection                                     | A Connection alone reveals no Assets                                              |
+| AST-01  | Must     | A User can upload supported content into a selected owning Family                                  | Asset records exactly one owner Family and its uploader User; upload is resumable |
+| AST-02  | Must     | Owning-Family members can update Assets; only its Bosses can delete them                           | Members cannot delete; every mutation is authorized and audited                   |
+| AST-03  | Must     | An owning-Family member can share/unshare an Asset with a connected Family                         | Grant is per Asset and view-only; recipient cannot modify or reshare              |
+| AST-04  | Must     | Users can filter/search Assets and bulk-apply sharing to the resulting explicit selection          | Bulk action resolves to an auditable grant for each selected Asset                |
+| AST-05  | Must     | Assets expose processing state and recoverable failure                                             | Long-running work is asynchronous and idempotent                                  |
+| EVT-01  | Must     | Authorized users can create Events with a period and assign each Asset to zero or one Event        | Attempting to assign a second Event replaces or rejects explicitly                |
+| SRCH-01 | Must     | Users can search authorized Assets by filename, metadata, OCR, transcript, and semantic similarity | Results never include unauthorized content or snippets                            |
+| AI-01   | Must     | Images/documents can produce OCR and searchable embeddings                                         | Derived data records model/version/provenance                                     |
+| AI-02   | Must     | Audio/video can produce transcripts and embeddings                                                 | Language/support limitations are shown                                            |
+| MED-01  | Must     | Service creates safe previews, thumbnails, and normalized derivatives                              | Original is retained; derivative lineage and checksum stored                      |
+| PRI-01  | Must     | Users can export account-owned data and initiate deletion                                          | Retention/deletion status is visible                                              |
+| AUD-01  | Must     | Sensitive membership, sharing, and deletion actions are audited                                    | Audit data is tamper-resistant and access-controlled                              |
 
 ## MVP non-functional requirements
 
@@ -38,7 +42,7 @@ Priority uses MoSCoW: Must, Should, Could, Won't (for MVP).
 - Automatic Event suggestions, people grouping, maps, deduplication, and family timelines
 - Collaborative annotations, printed albums, storytelling, TV display, and legacy/import connectors
 - End-to-end encrypted/private-compute modes where product tradeoffs permit
-- Multiple Boss roles, granular custom roles, legal guardian flows, and child accounts after dedicated safety design
+- Granular custom roles, legal guardian flows, and child accounts after dedicated safety design
 
 ## Explicitly out of MVP
 
@@ -53,5 +57,5 @@ Priority uses MoSCoW: Must, Should, Could, Won't (for MVP).
 - Whether “Boss” remains the customer-facing role label
 - Minimum age and guardian consent model by launch jurisdiction
 - Default storage quota, paid tiers, recovery window, and inactive-account policy
-- Whether Asset ownership may be transferred and what consent is required
+- Whether Asset ownership may be transferred between Families and what consent is required
 - Detailed conflict behavior after Family exit, owner death, or account deletion

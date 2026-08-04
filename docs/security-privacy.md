@@ -5,7 +5,9 @@ Remio handles highly sensitive family media, extracted text, voices, faces, loca
 ## Core controls
 
 - Deny by default and authorize every server-side read/mutation.
-- Keep ownership, Family membership, Connection, and ShareGrant as distinct facts.
+- Keep the Asset's single owning Family, uploader User, Family membership, Connection, and per-Asset ShareGrant as distinct facts.
+- Permit owning-Family members to update/share Assets, but restrict deletion to an owning-Family Boss.
+- Limit recipient Families to view-only access and deny modification or resharing, including through indirect APIs or bulk actions.
 - Encrypt transport and provider storage; use managed key rotation and narrowly scoped service identities.
 - Issue short-lived, purpose-bound object access; never expose permanent bucket URLs.
 - Validate file signatures, limits, decompression ratios, codecs, and parser behavior; quarantine before publishing.
@@ -22,6 +24,7 @@ OCR, transcripts, captions, embeddings, face/person signals, and prompts are sen
 ## Threats that require explicit tests
 
 - Cross-Family IDOR/BOLA and stale authorization caches
+- Member deletion, recipient mutation, and recipient resharing attempts
 - Search result, count, snippet, embedding, and timing leakage after revocation
 - Invitation/request enumeration and social engineering
 - Malicious files, parser exploits, archive/decompression bombs, and transcoder escape

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Remio Record Decision"
+  short_description: "開発者が決定した内容をADRと関連docsへ一貫して記録する"
+  default_prompt: "Use $remio-record-decision to record this approved decision in the ADRs and canonical docs."

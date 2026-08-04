@@ -1,0 +1,4 @@
+interface:
+  display_name: "Remio Commit Changes"
+  short_description: "差分を適切な単位に分けてConventional Commitsで記録する"
+  default_prompt: "Use $remio-commit-changes to inspect and commit the current branch changes in coherent units."

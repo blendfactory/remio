@@ -1,0 +1,4 @@
+interface:
+  display_name: "Remio Research Decision"
+  short_description: "技術調査の結果と選択肢を開発者へ提示して判断を待つ"
+  default_prompt: "Use $remio-research-decision to research this question and present options for my decision."

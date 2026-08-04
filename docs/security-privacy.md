@@ -1,0 +1,44 @@
+# Security and privacy
+
+Remio handles highly sensitive family media, extracted text, voices, faces, location, relationships, and potentially children's data. Privacy and safety are product requirements, not deployment polish.
+
+## Core controls
+
+- Deny by default and authorize every server-side read/mutation.
+- Keep ownership, Family membership, Connection, and ShareGrant as distinct facts.
+- Encrypt transport and provider storage; use managed key rotation and narrowly scoped service identities.
+- Issue short-lived, purpose-bound object access; never expose permanent bucket URLs.
+- Validate file signatures, limits, decompression ratios, codecs, and parser behavior; quarantine before publishing.
+- Sandbox media/document processing with CPU, memory, time, network, and filesystem limits.
+- Store passwordless/OIDC credentials with a specialist provider where selected; support session/device revocation and protected recovery.
+- Apply rate limits and abuse protections to sign-in, invitations, Connection requests, uploads, search, export, and deletion.
+- Audit membership, role, Connection, grant, export, deletion, and administrative access events.
+- Minimize collection and retention. AI training on customer content is opt-out by default only if an explicit future policy and consent design are approved; current requirement is no general-model training.
+
+## AI-specific privacy
+
+OCR, transcripts, captions, embeddings, face/person signals, and prompts are sensitive derivatives. Record source, processor, model/version, time, region/provider, and confidence. Prefer providers with no-training and bounded-retention contractual controls. Delete or rederive outputs when source consent or model policy changes. Surface uncertainty and correction paths.
+
+## Threats that require explicit tests
+
+- Cross-Family IDOR/BOLA and stale authorization caches
+- Search result, count, snippet, embedding, and timing leakage after revocation
+- Invitation/request enumeration and social engineering
+- Malicious files, parser exploits, archive/decompression bombs, and transcoder escape
+- Signed URL replay, confused deputy behavior, and ownership spoofing
+- Prompt injection inside documents influencing tools or metadata
+- Export/deletion abuse after account takeover
+- Insider/admin access and sensitive telemetry leakage
+- Backup/replica/vector-index remnants after deletion
+
+## Privacy lifecycle
+
+Before beta, publish understandable purposes and retention classes for originals, derivatives, account data, audit logs, backups, and support material. Provide access/export/correction/deletion flows. A deletion request must track every derived store and disclose legally/security-required retention. Validate residency and cross-border transfers for launch jurisdictions.
+
+## Children and biometrics
+
+Child accounts, guardian consent, face recognition/grouping, and biometric templates are blocked from launch until dedicated jurisdictional legal review, age assurance/consent design, deletion behavior, and harm testing are complete. Basic photos containing children are still sensitive and require conservative defaults.
+
+## Incident readiness
+
+Maintain severity definitions, on-call ownership, containment playbooks, credential/key rotation, user/regulator notification decision paths, immutable evidence access, and post-incident review. Exact SLO/RTO/RPO and disclosure contacts are `TBD` before private beta.

@@ -17,6 +17,16 @@ Application code must depend on a processing boundary rather than directly coupl
 
 See [ADR-0001](adr/0001-separable-processing-workers.md).
 
+### Executable specifications
+
+Remio adopts FSL incrementally for domain behavior where operation order, roles, permissions, or state combinations can violate important rules. The first specification slice covers Family membership and roles, Asset ownership, cross-Family sharing, and Event assignment.
+
+Human-readable product context remains in `docs/`; accepted technical decisions remain in ADRs. FSL files are the executable source of truth for the formalized invariants and transitions they contain, and requirement IDs link those specifications back to the canonical requirements. Framework, platform, vendor, legal-policy, and visual-design choices are not decided by an FSL proof.
+
+FSL tooling must be version-pinned, checksum-verified, and run in CI once the first reviewed specification is accepted. Expansion to business and design refinement layers follows only after the requirements-layer pilot demonstrates useful counterexamples, traceability, and maintainable verification cost.
+
+See [ADR-0002](adr/0002-adopt-fsl-incrementally.md).
+
 ## Open decisions
 
 The following remain undecided and require research followed by explicit developer approval:

@@ -12,4 +12,6 @@ This directory is the product and engineering source of truth. Documents disting
 - [Commit convention](conventions/commits.md)
 - [Architecture decision records](adr/README.md)
 
+Executable formal specifications will live under [`specs/`](../specs/README.md). They complement these documents and are authoritative only for the explicitly formalized invariants and transitions linked by requirement ID.
+
 Shared Agent Skills live in [`.agents/skills/`](../.agents/README.md).

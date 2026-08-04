@@ -1,0 +1,333 @@
+// Remio Family and Asset requirements pilot.
+//
+// Confirmed assumptions:
+// ASSUME-1: A Family creator becomes its first Boss.
+// ASSUME-2: Only a Boss or Member of the owning Family may upload an Asset.
+// ASSUME-3: Disconnecting Families immediately invalidates grants in both directions;
+//           retained grant records are not effective authorization.
+// ASSUME-4: Assigning another Event atomically replaces the previous assignment.
+// ASSUME-5: Deletion is modeled as a transition to Deleted; persistence and
+//           physical-retention design are decided separately.
+//
+// Modeling assumptions:
+// MODEL-1: Small finite identity sets are verification bounds, not product limits.
+// MODEL-2: Event periods are required data but have no transition behavior in this
+//          access-control pilot, so their values are not modeled here.
+
+requirements RemioFamilyAssets {
+  const FAMILY_COUNT = 3
+
+  type User = 0..2
+  type Family = 0..2
+  type Asset = 0..2
+  type Event = 0..2
+  type ShareSlot = 0..8
+
+  enum FamilyStatus { FamilyAbsent, FamilyActive }
+  enum AssetStatus { AssetAbsent, AssetActive, AssetDeleted }
+
+  state {
+    family_status: Map<Family, FamilyStatus>,
+    memberships: relation User -> Family,
+    bosses: relation User -> Family,
+    pending_connections: relation Family -> Family,
+    connections: relation Family -> Family,
+    asset_status: Map<Asset, AssetStatus>,
+    owner_family: Map<Asset, Option<Family>>,
+    uploaded_by: Map<Asset, Option<User>>,
+    share_grants: Map<ShareSlot, Bool>,
+    event_assignment: Map<Asset, Option<Event>>,
+    viewed: relation User -> Asset,
+    metadata_changed: Map<Asset, Bool>
+  }
+
+  @requirement("MODEL-INIT-001", "verification starts before any Family or Asset exists")
+  init {
+    forall f: Family { family_status[f] = FamilyAbsent }
+    memberships = Set {}
+    bosses = Set {}
+    pending_connections = Set {}
+    connections = Set {}
+    forall a: Asset {
+      asset_status[a] = AssetAbsent
+      owner_family[a] = none
+      uploaded_by[a] = none
+      event_assignment[a] = none
+      metadata_changed[a] = false
+    }
+    forall s: ShareSlot { share_grants[s] = false }
+    viewed = Set {}
+  }
+
+  requirement FAM-01 "A User can belong to multiple Families and choose the active Family context" {
+    action add_member(actor: User, user: User, family: Family) {
+      requires family_status[family] == FamilyActive
+      requires bosses.contains(actor, family)
+      memberships = memberships.add(user, family)
+    }
+
+    reachable UserInMultipleFamilies {
+      exists u: User {
+        exists first: Family {
+          exists second: Family {
+            first != second
+              and memberships.contains(u, first)
+              and memberships.contains(u, second)
+          }
+        }
+      }
+    }
+  }
+
+  requirement FAM-02 "Every Family has at least one Boss and may have multiple Bosses; roles are Boss or Member only" {
+    action create_family(creator: User, family: Family) {
+      requires family_status[family] == FamilyAbsent
+      family_status[family] = FamilyActive
+      memberships = memberships.add(creator, family)
+      bosses = bosses.add(creator, family)
+    }
+
+    action promote_to_boss(actor: User, user: User, family: Family) {
+      requires family_status[family] == FamilyActive
+      requires bosses.contains(actor, family)
+      requires memberships.contains(user, family)
+      bosses = bosses.add(user, family)
+    }
+
+    action demote_boss(actor: User, user: User, family: Family) {
+      requires bosses.contains(actor, family)
+      requires bosses.contains(user, family)
+      requires exists other: User { other != user and bosses.contains(other, family) }
+      bosses = bosses.remove(user, family)
+    }
+
+    invariant ActiveFamilyHasBoss {
+      forall family: Family {
+        family_status[family] == FamilyActive
+          => exists user: User { bosses.contains(user, family) }
+      }
+    }
+
+    invariant BossIsMember {
+      forall user: User {
+        forall family: Family {
+          bosses.contains(user, family) => memberships.contains(user, family)
+        }
+      }
+    }
+  }
+
+  requirement FAM-03 "A Boss can invite or remove Members and manage roles" {
+    action remove_member(actor: User, user: User, family: Family) {
+      requires bosses.contains(actor, family)
+      requires memberships.contains(user, family)
+      requires not bosses.contains(user, family)
+      memberships = memberships.remove(user, family)
+    }
+  }
+
+  requirement FAM-04 "Families connect by approved request; Connection alone reveals no Assets and disconnect revokes grants" {
+    action request_connection(actor: User, requester: Family, recipient: Family) {
+      requires requester != recipient
+      requires family_status[requester] == FamilyActive
+      requires family_status[recipient] == FamilyActive
+      requires bosses.contains(actor, requester)
+      requires not connections.contains(requester, recipient)
+      pending_connections = pending_connections.add(requester, recipient)
+    }
+
+    action approve_connection(actor: User, requester: Family, recipient: Family) {
+      requires bosses.contains(actor, recipient)
+      requires pending_connections.contains(requester, recipient)
+      pending_connections = pending_connections.remove(requester, recipient)
+      connections = connections.add(requester, recipient).add(recipient, requester)
+    }
+
+    action reject_connection(actor: User, requester: Family, recipient: Family) {
+      requires bosses.contains(actor, recipient)
+      requires pending_connections.contains(requester, recipient)
+      pending_connections = pending_connections.remove(requester, recipient)
+    }
+
+    action disconnect_families(actor: User, left: Family, right: Family) {
+      requires left != right
+      requires bosses.contains(actor, left) or bosses.contains(actor, right)
+      requires connections.contains(left, right)
+      connections = connections.remove(left, right).remove(right, left)
+    }
+
+    invariant ConnectionsAreSymmetric {
+      forall left: Family {
+        forall right: Family {
+          connections.contains(left, right) == connections.contains(right, left)
+        }
+      }
+    }
+  }
+
+  requirement AST-01 "An Asset has exactly one owning Family and separately records its uploader User" {
+    action upload_asset(uploader: User, asset: Asset, family: Family) {
+      requires asset_status[asset] == AssetAbsent
+      requires family_status[family] == FamilyActive
+      requires memberships.contains(uploader, family)
+      asset_status[asset] = AssetActive
+      owner_family[asset] = some(family)
+      uploaded_by[asset] = some(uploader)
+    }
+
+    invariant ExistingAssetHasOwnerAndUploader {
+      forall asset: Asset {
+        asset_status[asset] != AssetAbsent
+          => owner_family[asset] != none and uploaded_by[asset] != none
+      }
+    }
+
+    invariant AbsentAssetHasNoOwnerOrUploader {
+      forall asset: Asset {
+        asset_status[asset] == AssetAbsent
+          => owner_family[asset] == none and uploaded_by[asset] == none
+      }
+    }
+  }
+
+  requirement AST-02 "Owning-Family members may update Assets; only its Bosses may delete them" {
+    action update_asset(actor: User, asset: Asset) {
+      requires asset_status[asset] == AssetActive
+      requires owner_family[asset] is some(owner)
+      requires memberships.contains(actor, owner)
+      metadata_changed[asset] = not metadata_changed[asset]
+    }
+
+    action delete_asset(actor: User, asset: Asset) {
+      requires asset_status[asset] == AssetActive
+      requires owner_family[asset] is some(owner)
+      requires bosses.contains(actor, owner)
+      asset_status[asset] = AssetDeleted
+    }
+
+    trans DeletedAssetRemainsDeleted {
+      forall asset: Asset {
+        old(asset_status[asset]) == AssetDeleted => asset_status[asset] == AssetDeleted
+      }
+    }
+  }
+
+  requirement AST-03 "An owning-Family member may grant connected Families per-Asset view access; recipients cannot modify or reshare" {
+    action share_asset(actor: User, asset: Asset, recipient: Family) {
+      requires asset_status[asset] == AssetActive
+      requires owner_family[asset] is some(owner)
+      requires owner != recipient
+      requires memberships.contains(actor, owner)
+      requires connections.contains(owner, recipient)
+      share_grants[asset * FAMILY_COUNT + recipient] = true
+    }
+
+    action unshare_asset(actor: User, asset: Asset, recipient: Family) {
+      requires owner_family[asset] is some(owner)
+      requires memberships.contains(actor, owner)
+      share_grants[asset * FAMILY_COUNT + recipient] = false
+    }
+
+    action view_asset(viewer: User, viewer_family: Family, asset: Asset) {
+      requires asset_status[asset] == AssetActive
+      requires memberships.contains(viewer, viewer_family)
+      requires owner_family[asset] is some(owner)
+      requires viewer_family == owner
+        or (connections.contains(owner, viewer_family)
+          and share_grants[asset * FAMILY_COUNT + viewer_family])
+      viewed = viewed.add(viewer, asset)
+    }
+
+  }
+
+  requirement EVT-01 "An Asset belongs to zero or one Event; assigning another Event replaces the previous assignment" {
+    action assign_event(actor: User, asset: Asset, event: Event) {
+      requires asset_status[asset] == AssetActive
+      requires owner_family[asset] is some(owner)
+      requires memberships.contains(actor, owner)
+      event_assignment[asset] = some(event)
+    }
+
+    action remove_event(actor: User, asset: Asset) {
+      requires asset_status[asset] == AssetActive
+      requires owner_family[asset] is some(owner)
+      requires memberships.contains(actor, owner)
+      event_assignment[asset] = none
+    }
+  }
+
+  acceptance AC-FAMILY-001 "A creator becomes the first Boss and can add another Boss" {
+    create_family(0, 0)
+    add_member(0, 1, 0)
+    promote_to_boss(0, 1, 0)
+    expect bosses.contains(0, 0) and bosses.contains(1, 0)
+  }
+
+  forbidden FB-FAMILY-001 "The last Boss cannot be demoted" {
+    create_family(0, 0)
+    demote_boss(0, 0, 0)
+    expect rejected
+  }
+
+  forbidden FB-ASSET-001 "A Member cannot delete an Asset" {
+    create_family(0, 0)
+    add_member(0, 1, 0)
+    upload_asset(1, 0, 0)
+    delete_asset(1, 0)
+    expect rejected
+  }
+
+  forbidden FB-ASSET-002 "A User outside the owning Family cannot upload into it" {
+    create_family(0, 0)
+    upload_asset(1, 0, 0)
+    expect rejected
+  }
+
+  forbidden FB-SHARE-001 "A Connection without an Asset grant does not allow viewing" {
+    create_family(0, 0)
+    create_family(1, 1)
+    upload_asset(0, 0, 0)
+    request_connection(0, 0, 1)
+    approve_connection(1, 0, 1)
+    view_asset(1, 1, 0)
+    expect rejected
+  }
+
+  forbidden FB-SHARE-002 "A recipient Family cannot reshare an Asset" {
+    create_family(0, 0)
+    create_family(1, 1)
+    upload_asset(0, 0, 0)
+    request_connection(0, 0, 1)
+    approve_connection(1, 0, 1)
+    share_asset(0, 0, 1)
+    share_asset(1, 0, 1)
+    expect rejected
+  }
+
+  forbidden FB-SHARE-003 "Disconnecting Families immediately invalidates an existing grant" {
+    create_family(0, 0)
+    create_family(1, 1)
+    upload_asset(0, 0, 0)
+    request_connection(0, 0, 1)
+    approve_connection(1, 0, 1)
+    share_asset(0, 0, 1)
+    disconnect_families(0, 0, 1)
+    view_asset(1, 1, 0)
+    expect rejected
+  }
+
+  acceptance AC-EVENT-001 "Assigning another Event replaces the current Event" {
+    create_family(0, 0)
+    upload_asset(0, 0, 0)
+    assign_event(0, 0, 0)
+    assign_event(0, 0, 1)
+    expect event_assignment[0] == some(1)
+  }
+
+  acceptance AC-DELETE-001 "A Boss logically deletes an active Asset" {
+    create_family(0, 0)
+    upload_asset(0, 0, 0)
+    delete_asset(0, 0)
+    expect asset_status[0] == AssetDeleted
+  }
+}

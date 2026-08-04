@@ -1,0 +1,2 @@
+[id_policy.patterns]
+requirement = ["AUTH-{number:2}", "FAM-{number:2}", "AST-{number:2}", "EVT-{number:2}", "SRCH-{number:2}", "AI-{number:2}", "MED-{number:2}", "PRI-{number:2}", "AUD-{number:2}"]

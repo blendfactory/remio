@@ -38,6 +38,8 @@ OCR, transcripts, captions, embeddings, face/person signals, and prompts are sen
 
 Before beta, publish understandable purposes and retention classes for originals, derivatives, account data, audit logs, backups, and support material. Provide access/export/correction/deletion flows. A deletion request must track every derived store and disclose legally/security-required retention. Validate residency and cross-border transfers for launch jurisdictions.
 
+For the private experiment and Japan beta, prefer Japan regions for originals, metadata, derivatives, search data, and backups where selected providers support them. Maintain an inventory of every processor, processing location, retention behavior, subprocessors, and whether customer content is used for model training. Any processing outside Japan requires an explicit transfer assessment and an understandable disclosure before expanding beyond the private experiment.
+
 ## Children and biometrics
 
 Child accounts, guardian consent, face recognition/grouping, and biometric templates are blocked from launch until dedicated jurisdictional legal review, age assurance/consent design, deletion behavior, and harm testing are complete. Basic photos containing children are still sensitive and require conservative defaults.

@@ -17,6 +17,16 @@ Application code must depend on a processing boundary rather than directly coupl
 
 See [ADR-0001](adr/0001-separable-processing-workers.md).
 
+### Initial delivery shape
+
+The private experiment is delivered as an invite-only responsive web application. The application begins as a modular monolith so authentication, Family and Asset rules, sharing, Events, and audit behavior can be developed and operated together without premature distributed-system overhead.
+
+Heavy AI and media work still crosses the processing boundary defined above. It may initially run in a simple deployment, but job contracts, state, idempotency, and provider adapters must permit later worker separation.
+
+The initial system uses a metadata database and object storage as distinct responsibilities. Original Asset bytes remain durable and are not replaced by previews or normalized derivatives. Exact products and providers remain open decisions.
+
+See [ADR-0003](adr/0003-private-web-experiment-and-staged-expansion.md).
+
 ### Executable specifications
 
 Remio adopts FSL incrementally for domain behavior where operation order, roles, permissions, or state combinations can violate important rules. The first specification slice covers Family membership and roles, Asset ownership, cross-Family sharing, and Event assignment.
@@ -31,14 +41,14 @@ See [ADR-0002](adr/0002-adopt-fsl-incrementally.md).
 
 The following remain undecided and require research followed by explicit developer approval:
 
-- release platforms and their order
-- web, mobile, and desktop frameworks
-- application and worker runtimes
+- web framework and application runtime
+- future native mobile framework if the native trigger is reached
+- worker runtime
 - database and data-access tooling
 - object storage
 - queue and job orchestration technology
 - lexical and vector search infrastructure
 - authentication provider
 - AI and media-processing providers
-- hosting vendor, regions, and deployment topology
+- hosting vendor, exact regions, and deployment topology within the initial Japan-region direction
 - testing and UI tooling

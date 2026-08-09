@@ -1,7 +1,51 @@
 # Platforms and roadmap
 
-## Current status
+## Confirmed release strategy
 
-Release platforms, framework choices, release order, and phase boundaries have not been approved.
+Remio begins as an invite-only responsive web application for a private experiment with the project owner and spouse: two Users in one Family. The first implementation is hosted with Japan as the default data region where selected providers support it.
 
-Before recording a roadmap, research the relevant product and technical constraints, share the findings and options with the developer, and wait for an explicit decision. Record any approved result in this document and create an ADR only when the developer requests one.
+Expansion is evidence-gated rather than date-driven. Each phase must validate sustained use, retrieval value, operational reliability, privacy controls, and unit cost before broadening scope.
+
+See [ADR-0003](adr/0003-private-web-experiment-and-staged-expansion.md).
+
+## Phases
+
+### 0. Private experiment
+
+- Audience: project owner and spouse only
+- Platform: responsive web
+- Account model: two Users in one Family while preserving the full User, Family, Asset ownership, and uploader boundaries
+- Product slice: authenticated upload, durable originals, safe previews, limited AI-assisted retrieval, processing status and retry, update/delete, export, and cost measurement
+- Goal: establish whether both participants repeatedly preserve and retrieve real family content and whether the experience is more useful than folder-only organization
+
+Family Connections, public registration, billing, native applications, biometric processing, and worldwide availability are not required for this phase.
+
+### 1. Relatives-only experiment
+
+Expand by invitation to other relatives after the private experiment demonstrates repeat use and acceptable reliability. Add multiple Families, invitations, Connections, per-Asset grants and revocation, recipient view-only access, and the related authorization and audit tests.
+
+Validate whether relatives primarily contribute, organize, or only view content before committing to later interaction and notification design.
+
+### 2. Invite-only Japan beta
+
+Expand beyond relatives to a limited set of Japan-based households only after retention and deletion behavior, recovery, support, incident response, capacity limits, privacy disclosures, and per-Family cost visibility are ready.
+
+### 3. Japan commercialization
+
+Introduce paid plans only after Remio has demonstrated repeat use, a clear willingness-to-pay hypothesis, and measured storage, transfer, media/AI processing, backup, and support costs. Pricing, quotas, recovery windows, and inactive-account policy remain separate decisions.
+
+### 4. International expansion
+
+Expand one jurisdiction or region at a time rather than launching worldwide at once. Each expansion requires review of privacy and child-safety obligations, residency and cross-border transfers, language and localization, billing and tax, support, AI language quality, and regional operating cost.
+
+## Native application trigger
+
+Native mobile applications are deferred. Reconsider them when evidence shows that manual web upload is a material adoption barrier, reliable large background transfers or deep photo-library integration are required, offline operation becomes essential, or target relatives cannot use the web experience effectively.
+
+## Open roadmap decisions
+
+- phase exit measures and thresholds
+- web framework and runtime
+- capacity limits for each experimental phase
+- native mobile framework if a native trigger is reached
+- first international market after Japan

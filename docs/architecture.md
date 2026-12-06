@@ -21,6 +21,8 @@ See [ADR-0001](adr/0001-separable-processing-workers.md).
 
 The private experiment is delivered as an invite-only responsive web application. The application begins as a modular monolith so authentication, Family and Asset rules, sharing, Events, and audit behavior can be developed and operated together without premature distributed-system overhead.
 
+Cloudflare Access gates entry to the private experiment using the [private experiment access rules](security-privacy.md#private-experiment-access).
+
 Heavy AI and media work still crosses the processing boundary defined above. It may initially run in a simple deployment, but job contracts, state, idempotency, and provider adapters must permit later worker separation.
 
 The initial system uses a metadata database and object storage as distinct responsibilities. Original Asset bytes remain durable and are not replaced by previews or normalized derivatives. Exact products and providers remain open decisions.
@@ -59,7 +61,7 @@ The following remain undecided and require research followed by explicit develop
 - object storage
 - queue and job orchestration technology
 - lexical and vector search infrastructure
-- authentication provider
+- application authentication provider
 - AI and media-processing providers
 - hosting vendor, exact regions, and deployment topology within the initial Japan-region direction
 - testing and UI tooling

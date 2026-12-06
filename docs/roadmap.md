@@ -12,7 +12,7 @@ See [ADR-0003](adr/0003-private-web-experiment-and-staged-expansion.md).
 
 ### 0. Private experiment
 
-- Audience: project owner and spouse only
+- Audience: project owner and spouse only, with entry managed through [Cloudflare Access](security-privacy.md#private-experiment-access)
 - Platform: responsive web with a [Whisker UI written in Rust](architecture.md#interactive-web-ui)
 - API: [native Rust server with Axum and Tokio](architecture.md#server-side-application)
 - Account model: two Users in one Family while preserving the full User, Family, Asset ownership, and uploader boundaries

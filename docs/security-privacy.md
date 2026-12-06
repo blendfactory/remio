@@ -17,6 +17,12 @@ Remio handles highly sensitive family media, extracted text, voices, faces, loca
 - Audit membership, role, Connection, grant, export, deletion, and administrative access events.
 - Minimize collection and retention. AI training on customer content is opt-out by default only if an explicit future policy and consent design are approved; current requirement is no general-model training.
 
+## Private experiment access
+
+Use a Cloudflare Access rule group to allow the project owner and spouse into the private experiment. Authorized administrators manage the two real email addresses in the Cloudflare Zero Trust dashboard. Infrastructure code references the existing group by ID. Keep group membership out of version control, infrastructure inputs, Terraform plans and state, and CI logs and artifacts.
+
+Remio still enforces its own Family and Asset permissions on server-side requests.
+
 ## AI-specific privacy
 
 OCR, transcripts, captions, embeddings, face/person signals, and prompts are sensitive derivatives. Record source, processor, model/version, time, region/provider, and confidence. Prefer providers with no-training and bounded-retention contractual controls. Delete or rederive outputs when source consent or model policy changes. Surface uncertainty and correction paths.

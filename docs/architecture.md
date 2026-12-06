@@ -27,6 +27,18 @@ The initial system uses a metadata database and object storage as distinct respo
 
 See [ADR-0003](adr/0003-private-web-experiment-and-staged-expansion.md).
 
+### Interactive web UI
+
+Use Whisker for the private experiment's interactive web UI. Build the application's screens and interactions in Rust targeting WebAssembly, including the photo library, Japanese search, and photo previews. The UI build must work without Node.js. Use browser APIs from Rust where needed for web platform features such as selecting a local file.
+
+The [photo-library prototype](../ideas/whisker-photo-demo/README.md) exercised these interactions at desktop and mobile viewport widths in Chrome. On-device checks for Japanese IME composition and local photo selection are pending.
+
+### Server-side application
+
+Use Axum with Tokio as a native Rust server for the private experiment. Serve a typed JSON API to the Whisker UI. Build and run the server with the Rust toolchain.
+
+The first end-to-end implementation connects the signed-in photo library, Japanese search, and photo previews to this API. Limit photo lists, search results, and result counts to Assets the current User can view. Check the same permission before issuing a short-lived preview URL for an object in private storage. See [Security and privacy](security-privacy.md#core-controls).
+
 ### Executable specifications
 
 Remio adopts FSL incrementally for domain behavior where operation order, roles, permissions, or state combinations can violate important rules. The first specification slice covers Family membership and roles, Asset ownership, cross-Family sharing, and Event assignment.
@@ -41,7 +53,6 @@ See [ADR-0002](adr/0002-adopt-fsl-incrementally.md).
 
 The following remain undecided and require research followed by explicit developer approval:
 
-- web framework and application runtime
 - future native mobile framework if the native trigger is reached
 - worker runtime
 - database and data-access tooling

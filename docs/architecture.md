@@ -37,7 +37,7 @@ The [photo-library prototype](../ideas/whisker-photo-demo/README.md) exercised t
 
 ### Server-side application
 
-Use Axum with Tokio as a native Rust server for the private experiment. Serve a typed JSON API to the Whisker UI. Build and run the server with the Rust toolchain.
+Run the private experiment's Axum API as Rust WebAssembly on Cloudflare Workers, starting on Workers Free. The Worker fetch handler routes requests to Axum. Use the Rust toolchain to build the API and Wrangler for Workers development and deployment. See [ADR-0004](adr/0004-run-the-private-api-on-cloudflare-workers.md).
 
 The first end-to-end implementation connects the signed-in photo library, Japanese search, and photo previews to this API. Limit photo lists, search results, and result counts to Assets the current User can view. Check the same permission before issuing a short-lived preview URL for an object in private storage. See [Security and privacy](security-privacy.md#core-controls).
 
@@ -63,5 +63,5 @@ The following remain undecided and require research followed by explicit develop
 - lexical and vector search infrastructure
 - application authentication provider
 - AI and media-processing providers
-- hosting vendor, exact regions, and deployment topology within the initial Japan-region direction
+- exact data regions and hosting for services outside the private experiment's API
 - testing and UI tooling

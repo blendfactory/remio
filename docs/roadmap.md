@@ -14,7 +14,7 @@ See [ADR-0003](adr/0003-private-web-experiment-and-staged-expansion.md).
 
 - Audience: project owner and spouse only, with entry managed through [Cloudflare Access](security-privacy.md#private-experiment-access)
 - Platform: responsive web with a [Whisker UI written in Rust](architecture.md#interactive-web-ui)
-- API: [native Rust server with Axum and Tokio](architecture.md#server-side-application)
+- API: [Axum on Cloudflare Workers Free](architecture.md#server-side-application)
 - Account model: two Users in one Family while preserving the full User, Family, Asset ownership, and uploader boundaries
 - Product slice: authenticated upload, durable originals, safe previews, limited AI-assisted retrieval, processing status and retry, update/delete, export, and cost measurement
 - Goal: establish whether both participants repeatedly preserve and retrieve real family content and whether the experience is more useful than folder-only organization

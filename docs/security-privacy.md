@@ -21,7 +21,9 @@ Remio handles highly sensitive family media, extracted text, voices, faces, loca
 
 Use a Cloudflare Access rule group to allow the project owner and spouse into the private experiment. Authorized administrators manage the two real email addresses in the Cloudflare Zero Trust dashboard. Infrastructure code references the existing group by ID. Keep group membership out of version control, infrastructure inputs, Terraform plans and state, and CI logs and artifacts.
 
-Remio still enforces its own Family and Asset permissions on server-side requests.
+The Worker verifies the Access application token's signature, issuer, audience, and validity period before looking up its issuer and subject in D1. Requests without an active identity mapping and an active Remio User are denied. Remio enforces its own Family and Asset permissions on server-side requests.
+
+An administrator links the two Access identities to existing Remio Users before granting app access. If an Access subject changes, verify the person's identity and replace the old link on the same Remio User. The link stores opaque identity values. Keep email addresses out of this lookup and raw Access tokens out of logs.
 
 ## AI-specific privacy
 

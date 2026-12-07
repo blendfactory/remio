@@ -21,11 +21,11 @@ See [ADR-0001](adr/0001-separable-processing-workers.md).
 
 The private experiment is delivered as an invite-only responsive web application. The application begins as a modular monolith so authentication, Family and Asset rules, sharing, Events, and audit behavior can be developed and operated together without premature distributed-system overhead.
 
-Cloudflare Access gates entry to the private experiment using the [private experiment access rules](security-privacy.md#private-experiment-access).
+Cloudflare Access provides sign-in, admission, and sessions for the private experiment. The Worker resolves verified Access identities to existing Remio Users according to the [private experiment access rules](security-privacy.md#private-experiment-access). See [ADR-0007](adr/0007-link-cloudflare-access-identities-to-remio-users.md).
 
 Heavy AI and media work still crosses the processing boundary defined above. It may initially run in a simple deployment, but job contracts, state, idempotency, and provider adapters must permit later worker separation.
 
-The initial system uses a metadata database and object storage as distinct responsibilities. Original Asset bytes remain durable and are not replaced by previews or normalized derivatives. Exact products and providers remain open decisions.
+The initial system stores application metadata in Cloudflare D1 and Asset bytes in private Cloudflare R2 storage. Original Asset bytes remain durable and are not replaced by previews or normalized derivatives.
 
 See [ADR-0003](adr/0003-private-web-experiment-and-staged-expansion.md).
 
@@ -40,6 +40,14 @@ The [photo-library prototype](../ideas/whisker-photo-demo/README.md) exercised t
 Run the private experiment's Axum API as Rust WebAssembly on Cloudflare Workers, starting on Workers Free. The Worker fetch handler routes requests to Axum. Use the Rust toolchain to build the API and Wrangler for Workers development and deployment. See [ADR-0004](adr/0004-run-the-private-api-on-cloudflare-workers.md).
 
 The first end-to-end implementation connects the signed-in photo library, Japanese search, and photo previews to this API. Limit photo lists, search results, and result counts to Assets the current User can view. Check the same permission before issuing a short-lived preview URL for an object in private storage. See [Security and privacy](security-privacy.md#core-controls).
+
+### Metadata database
+
+Use Cloudflare D1 on Workers Free for Phase 0, with a Worker binding and versioned SQL migrations. Use the Asia-Pacific location hint and verify the resulting placement when provisioning. Japan remains preferred where available. Phase 0 does not require the database to be pinned to Japan. See [ADR-0005](adr/0005-use-cloudflare-d1-for-private-experiment-metadata.md).
+
+### Object storage
+
+Use private Cloudflare R2 Standard for Phase 0 photo originals and preview derivatives. Keep public bucket endpoints disabled and issue short-lived preview URLs after Asset authorization. Use the Asia-Pacific location hint. Japan remains preferred where available. Phase 0 does not require photo storage to be pinned to Japan. See [ADR-0006](adr/0006-use-private-r2-for-private-experiment-photos.md).
 
 ### Executable specifications
 
@@ -57,11 +65,10 @@ The following remain undecided and require research followed by explicit develop
 
 - future native mobile framework if the native trigger is reached
 - worker runtime
-- database and data-access tooling
-- object storage
+- database access tooling beyond the D1 binding and SQL migrations
 - queue and job orchestration technology
 - lexical and vector search infrastructure
-- application authentication provider
+- application authentication strategy after the private experiment
 - AI and media-processing providers
 - exact data regions and hosting for services outside the private experiment's API
 - testing and UI tooling

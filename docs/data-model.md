@@ -7,6 +7,7 @@ This is a logical model, not a finalized database schema. IDs are opaque UUID/UL
 | Entity           | Key fields and invariants                                                                                                                                              |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | User             | id, status, locale; authentication identities stored separately                                                                                                        |
+| AuthenticationIdentity | issuer, subject, user_id; unique issuer and subject pair; the linked User keeps its internal ID when an administrator replaces an external identity             |
 | Family           | id, name, status, created_by; authorization boundary                                                                                                                   |
 | FamilyMembership | family_id, user_id, role, status; unique active pair; role is Boss or Member; Users may have multiple Family memberships; each Family retains at least one active Boss |
 | FamilyInvitation | family_id, invited identity, role, token_digest, expires_at, accepted_at                                                                                               |
@@ -25,6 +26,7 @@ This is a logical model, not a finalized database schema. IDs are opaque UUID/UL
 
 ```mermaid
 erDiagram
+  USER ||--o{ AUTHENTICATION_IDENTITY : signs_in_with
   USER ||--o{ FAMILY_MEMBERSHIP : joins
   FAMILY ||--o{ FAMILY_MEMBERSHIP : contains
   FAMILY ||--o{ FAMILY_CONNECTION : participates

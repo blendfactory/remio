@@ -1,22 +1,24 @@
-# Remio 写真ライブラリの Whisker 検証
+# Remio Phase 0 写真ライブラリ
 
-6 枚のサンプル写真を、写真名やタグの部分一致で検索できます。「山」で検索すると 2 件が表示されます。一覧の写真をタップするか「写真を選ぶ」で端末の画像を 1 枚選ぶと、その画像がプレビューに表示されます。端末の画像はブラウザ内のオブジェクト URL で表示します。
+Whisker の写真 UI を、Cloudflare Workers 上の Axum API、D1 の写真情報、非公開 R2 のファイルに接続します。写真は家族のライブラリに保存され、登録済みの各メンバーがファイル名で検索し、一覧から開けます。プレビューはブラウザが表示できる保存ファイルを配信します。表示できない形式は「ファイルを開く」から取得できます。
 
-920 CSS px 以上では一覧とプレビューを左右に並べます。狭い画面では縦に並べ、650 CSS px 未満では一覧を 2 列にします。
+## 写真の保存
 
-写真を選ぶと、元ファイルの保存か、端末内で AVIF に変換してから保存するかを選べます。AVIF が小さくなった場合は、両方の容量とプレビューを切り替えて確認できます。「AVIF 版だけを保存」では、元のファイルは送信されません。
-
-| iPhone の写真 | 原本保存 | AVIF に最適化 |
+| iPhone の写真 | 原本保存 | 端末内 AVIF 変換 |
 | --- | --- | --- |
 | HEIC／HEIF、JPEG、PNG の対応する静止画 | 最大 20 MiB | 最大 2,400 万画素 |
 | HDR、深度情報、連続画像などを検出した HEIC／HEIF | 最大 20 MiB | 原本保存のみ |
 | Apple ProRAW（DNG） | 最大 90 MiB | 原本保存のみ |
 
-HEIC／HEIF はブラウザ内で Rust／WebAssembly を使って読み込みます。ブラウザが HEIC を直接表示できない場合、最適化時に比較用の画像を端末内で生成します。AVIF は縦横の画素数を保った sRGB で、埋め込み撮影情報は引き継ぎません。ProRAW はプレビューなしで取り込み、配信時は DNG のダウンロードとして扱います。Live Photo の静止画は受け付けます。動画部分の取り込みはこの検証の対象外です。
+原本と変換結果を比較し、AVIF が小さくなった場合に AVIF だけを選んで保存できます。この場合、AVIF が保存ファイルになり、原本は送信されません。変換は端末内の Rust／WebAssembly で行い、画素数を維持した sRGB に変換します。埋め込み撮影情報は引き継ぎません。DNG はダウンロードで取得できます。Live Photo は静止画だけを扱います。
 
-## ローカルで動かす
+API は有効な Access application JWT の署名、発行元、対象アプリ、有効期間を検証します。D1 の `access_identities` で `iss` と `sub` を既存の User に解決し、対象 Family の有効なメンバーであることを確認します。所有 Family と実際のアップロード者はサーバーで記録します。R2 に保存してチェックサムを確認した写真だけが一覧に表示されます。同じ保存 ID と同じ内容で再試行できます。
 
-Rust 1.99.0、Whisker 0.19.3 で検証しました。このディレクトリで実行してください。
+一覧はファイル名の部分一致で検索します。1 ページは最大 50 件です。プレビュー URL は発行から 60 秒間有効で、発行を依頼したユーザーのセッションで使えます。取得時にも Access の認証と現在の家族権限を確認します。写真は同じ Worker 経由で配信します。保存前の判定は形式のシグネチャ、容量、チェックサムまでです。保存後の専用サムネイル生成とメディアの詳細検査は今後の作業です。
+
+## ローカル検証
+
+Rust 1.99.0、Whisker 0.19.3、Wrangler 4.171.0 を使用します。このディレクトリで UI をビルドし、`storage-worker` でテストします。
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -24,21 +26,21 @@ cargo install wasm-bindgen-cli --version 0.2.127 --locked
 cargo build --locked --release --target wasm32-unknown-unknown
 wasm-bindgen --target web --out-dir web/pkg \
     target/wasm32-unknown-unknown/release/remio_whisker_photo_demo.wasm
-python3 -m http.server 8000 --bind 127.0.0.1 --directory web
-```
 
-ブラウザで [http://127.0.0.1:8000](http://127.0.0.1:8000) を開きます。Python はローカルの静的ファイル配信にだけ使います。ページを起動する HTML に、生成された WebAssembly モジュールの初期化とファイル選択用の標準入力を置いています。
-
-## R2 に保存する操作も試す
-
-上記の Whisker ビルド完了後、別の端末で以下を実行します。静的ファイルと API を同じ Wrangler サーバーが配信します。保存 API はローカル検証専用で、実運用の Cloudflare Access や Family の認証は組み込んでいません。サンプル写真を使ってください。
-
-```sh
-cargo install worker-build --version 0.8.7 --locked
 cd storage-worker
-npx wrangler@4.171.0 dev --local --ip 127.0.0.1 --var REMIO_LOCAL_UPLOADS:1
+cargo install worker-build --version 0.8.7 --locked
+worker-build --release --no-opt --out-dir build-local . --locked --features local-fixtures
+npx --package=wrangler@4.171.0 -- node tests/smoke.mjs
 ```
 
-ブラウザで [http://127.0.0.1:8787](http://127.0.0.1:8787) を開きます。ローカル R2 のデータは `storage-worker/.wrangler/state/` に残ります。Worker はアップロード ID ごとに一つの R2 オブジェクトを作成します。同じデータでの再試行は成功し、別のファイルや別の保存方法による上書きは拒否します。
+テストはループバックの Wrangler と一時 D1／R2 を使います。生成した RSA 鍵で署名した架空の Access トークンで、有効な家族メンバー2人、未登録ユーザー、別家族ユーザー、無効ユーザーを検証します。JPEG 原本と AVIF の R2 往復、許可されない保存・閲覧、破損したアップロード後の再試行、プレビュー URL の改変と権限取り消しも確認します。付属の JPEG は [Lorem Picsum](https://picsum.photos/) のサンプルです。
 
-サンプル写真は [Lorem Picsum](https://picsum.photos/) から取得しました。ファイル名の数字が Picsum の画像 ID です。
+ブラウザ確認用に `node tests/smoke.mjs --serve` を使うと、Worker の URL と一時的な HTTP ヘッダーファイルのパスが表示されます。ブラウザのテストクライアントで、そのファイルにある `Cf-Access-Jwt-Assertion` を表示されたループバック URL へのリクエストに付けます。架空の発行元と公開鍵は `local-fixtures` ビルドのループバックでだけ利用できます。
+
+## クラウドでの確認に必要な作業
+
+- 承認後、D1 と非公開 R2 Standard をアジア太平洋の配置ヒントで用意し、実際の配置を確認します。R2 の公開エンドポイントは無効にします。D1 のバインディングに実 ID を設定してマイグレーションを適用します。
+- Worker のカスタムホスト全体を Access で保護し、Zero Trust 管理画面で既存の家族2人のルールグループを適用します。メールアドレスは Cloudflare の管理画面に保持します。
+- Worker に `ACCESS_ISSUER`、`ACCESS_AUDIENCE`、`REMIO_FAMILY_ID` と Worker シークレット `PREVIEW_SIGNING_KEY` を設定します。署名キーには 32 バイト以上のランダム値を使います。管理者が本人確認を行い、Access の `iss` と `sub` だけを D1 の既存 User に紐付けます。トークンをログに出力せず、構成や D1 にメールアドレスを記録しません。
+- サンプル写真で実際の Access ログイン、保存、検索、プレビューを確認します。iPhone 実機では HEIC／HEIF、HDR・深度情報、ProRAW の保存とブラウザのプレビュー挙動を確認します。
+- Workers の呼び出しログで CPU 時間と経過時間を採取し、Workers Free の HTTP リクエストあたり 10 ms の CPU 上限と照合します。コールド起動と通常時に、想定サイズの原本・AVIF、一覧、URL 発行、R2 配信を測ります。テストの応答時間はローカルでの HTTP 往復です。クラウドの CPU 時間は別途確認が必要です。 [Cloudflare Workers の制限](https://developers.cloudflare.com/workers/platform/limits/)

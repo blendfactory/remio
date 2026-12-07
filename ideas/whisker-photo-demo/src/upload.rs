@@ -1,10 +1,11 @@
-use super::{GREEN, INK, MUTED, button, column, text_style};
+use super::{GREEN, INK, MUTED, button, column, library::Library, text_style};
 use heifer_isobmff::boxes::{ColorInfo, Property};
 use std::cell::RefCell;
 use wasm_bindgen::{JsCast, prelude::*};
 use wasm_bindgen_futures::spawn_local;
 use web_sys::{AbortController, AbortSignal, Blob, File, Url};
 use whisker::prelude::*;
+use whisker_input::InputRef;
 
 const MAX_BYTES: f64 = 20.0 * 1024.0 * 1024.0;
 const MAX_RAW_BYTES: f64 = 90.0 * 1024.0 * 1024.0;
@@ -17,7 +18,13 @@ extern "C" {
     async fn optimize_blob(file: Blob, signal: AbortSignal) -> Result<JsValue, JsValue>;
 
     #[wasm_bindgen(catch, js_name = remioSavePhoto)]
-    async fn save_blob(id: String, mode: &str, mime: String, blob: Blob) -> Result<(), JsValue>;
+    async fn save_blob(
+        id: String,
+        mode: &str,
+        title: String,
+        mime: String,
+        blob: Blob,
+    ) -> Result<(), JsValue>;
 }
 
 #[wasm_bindgen]
@@ -346,7 +353,7 @@ fn optimize(local: RwSignal<Option<LocalPhoto>>, error: RwSignal<String>) {
     });
 }
 
-fn save(local: RwSignal<Option<LocalPhoto>>, optimized: bool) {
+fn save(local: RwSignal<Option<LocalPhoto>>, optimized: bool, library: Library, search: InputRef) {
     let Some(dispatcher) = whisker::runtime_dispatcher() else {
         return;
     };
@@ -361,15 +368,25 @@ fn save(local: RwSignal<Option<LocalPhoto>>, optimized: bool) {
     }) else {
         return;
     };
+    let title = local.with(|photo| {
+        photo
+            .as_ref()
+            .map(|photo| photo.title.clone())
+            .unwrap_or_default()
+    });
     if !begin(local, Work::Saving, "保存中…") {
         return;
     }
     spawn_local(async move {
         let mode = if optimized { "avif-only" } else { "original" };
-        let result = save_blob(id.clone(), mode, blob.type_(), blob)
+        let result = save_blob(id.clone(), mode, title, blob.type_(), blob)
             .await
             .map_err(|error| message(error, "保存できませんでした。再試行してください。"));
         dispatcher.post(move || {
+            if result.is_ok() {
+                search.clear();
+                library.load(String::new(), 0);
+            }
             local.update(|slot| {
                 if let Some(photo) = slot.as_mut().filter(|photo| photo.id == id) {
                     photo.working = Work::Idle;
@@ -417,7 +434,12 @@ fn size(bytes: u64) -> String {
     }
 }
 
-pub fn options(local: RwSignal<Option<LocalPhoto>>, error: RwSignal<String>) -> Element {
+pub fn options(
+    local: RwSignal<Option<LocalPhoto>>,
+    error: RwSignal<String>,
+    library: Library,
+    search: InputRef,
+) -> Element {
     let can_act = move || {
         local.with(|p| {
             p.as_ref()
@@ -447,7 +469,7 @@ pub fn options(local: RwSignal<Option<LocalPhoto>>, error: RwSignal<String>) -> 
             }
             Show(when: can_act) {
                 Show(when: ready) {
-                    View(style: button(true), on_tap: move |_| save(local, true)) {
+                    View(style: button(true), on_tap: move |_| save(local, true, library, search)) {
                         Text(value: "AVIF 版だけを保存", style: text_style(0xffffff, 13, 700))
                     }
                 }
@@ -456,7 +478,7 @@ pub fn options(local: RwSignal<Option<LocalPhoto>>, error: RwSignal<String>) -> 
                         Text(value: "AVIF に最適化して比較", style: text_style(GREEN, 13, 700))
                     }
                 }
-                View(style: button(false), on_tap: move |_| save(local, false)) {
+                View(style: button(false), on_tap: move |_| save(local, false, library, search)) {
                     Text(value: "原本を保存", style: text_style(GREEN, 13, 700))
                 }
             }

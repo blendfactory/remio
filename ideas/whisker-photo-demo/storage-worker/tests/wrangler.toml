@@ -1,0 +1,19 @@
+name = "remio-phase0-local-fixtures"
+main = "../build-local/index.js"
+compatibility_date = "2026-12-07"
+workers_dev = false
+preview_urls = false
+
+[assets]
+directory = "../../web"
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "remio-phase0-local-fixtures"
+database_id = "00000000-0000-4000-8000-000000000001"
+migrations_dir = "../migrations"
+
+[[r2_buckets]]
+binding = "PHOTOS"
+bucket_name = "remio-phase0-local-fixtures"

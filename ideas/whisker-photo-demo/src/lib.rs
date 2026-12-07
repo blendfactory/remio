@@ -4,9 +4,11 @@ use whisker::css::{AlignItems, FlexDirection, FlexWrap, FontWeight, JustifyConte
 use whisker::prelude::*;
 use whisker::runtime::view::IntoView;
 use whisker_image::{Image, ImageMode};
-use whisker_input::Input;
+use whisker_input::{Input, InputRef};
 
+mod library;
 mod upload;
+use library::{Library, Photo};
 use upload::LocalPhoto;
 
 const PAPER: u32 = 0xf5f2ea;
@@ -17,46 +19,7 @@ const GREEN: u32 = 0x294536;
 const PALE: u32 = 0xe5ebdf;
 const LINE: u32 = 0xdcded4;
 const GAP: f32 = 14.0;
-const PLACEHOLDER: &str = "写真名やタグで検索";
-
-struct Photo {
-    title: &'static str,
-    tags: &'static str,
-    src: &'static str,
-}
-
-const PHOTOS: [Photo; 6] = [
-    Photo {
-        title: "森の向こうの湖",
-        tags: "湖・森",
-        src: "photos/photo-10.jpg",
-    },
-    Photo {
-        title: "静かな海岸",
-        tags: "海・海岸",
-        src: "photos/photo-16.jpg",
-    },
-    Photo {
-        title: "緑の渓流",
-        tags: "川・森",
-        src: "photos/photo-28.jpg",
-    },
-    Photo {
-        title: "雪の山脈",
-        tags: "山・冬",
-        src: "photos/photo-29.jpg",
-    },
-    Photo {
-        title: "午後のコーヒー",
-        tags: "カフェ・日常",
-        src: "photos/photo-42.jpg",
-    },
-    Photo {
-        title: "雲と山頂",
-        tags: "山・空",
-        src: "photos/photo-54.jpg",
-    },
-];
+const PLACEHOLDER: &str = "写真名で検索";
 
 #[derive(Clone, Copy, PartialEq)]
 struct Layout {
@@ -117,8 +80,11 @@ pub fn start() -> Result<(), JsValue> {
 
 #[whisker::main]
 pub fn app() -> Element {
-    let query = signal(String::new());
-    let selected = signal(None::<usize>);
+    let search = InputRef::new();
+    let selected = signal(None::<Photo>);
+    let source = signal(String::new());
+    let library = Library::new();
+    library.load(String::new(), 0);
     let local = signal(None::<LocalPhoto>);
     let error = signal(String::new());
     let viewport = whisker::viewport();
@@ -139,6 +105,7 @@ pub fn app() -> Element {
                     match upload::select(file, local) {
                         Ok(()) => {
                             selected.set(None);
+                            source.set(String::new());
                             error.set(String::new());
                         }
                         Err(message) => error.set(message.into()),
@@ -156,35 +123,28 @@ pub fn app() -> Element {
         }
     }
 
-    let matches = move || {
-        let term = query.get();
-        let term = term.trim();
-        PHOTOS
-            .iter()
-            .enumerate()
-            .filter(|(_, photo)| photo.title.contains(term) || photo.tags.contains(term))
-            .map(|(index, _)| index)
-            .collect::<Vec<_>>()
-    };
-    let count = computed(move || format!("{} 件", matches().len()));
-    let has_preview =
-        move || layout.get().wide || selected.get().is_some() || local.get().is_some();
+    let has_preview = move || selected.with(Option::is_some) || local.with(Option::is_some);
     let preview_title = computed(move || {
         local.with(|file| {
             file.as_ref().map_or_else(
-                || PHOTOS[selected.get().unwrap_or(0)].title.to_string(),
+                || {
+                    selected
+                        .with(|photo| photo.as_ref().map(|p| p.title.clone()).unwrap_or_default())
+                },
                 |file| file.title.clone(),
             )
         })
     });
     let preview_src = computed(move || {
         local.with(|file| {
-            file.as_ref().map_or_else(
-                || PHOTOS[selected.get().unwrap_or(0)].src.to_string(),
-                |file| file.source().to_string(),
-            )
+            file.as_ref()
+                .map_or_else(|| source.get(), |file| file.source().to_string())
         })
     });
+    let is_raw = move || {
+        local.with(|p| p.as_ref().is_some_and(LocalPhoto::raw))
+            || selected.with(|p| p.as_ref().is_some_and(Photo::raw))
+    };
 
     render! {
         ScrollView(axis: ScrollAxis::Vertical, style: column().flex_grow(1.0).background_color(Color::hex(PAPER)).align_items(AlignItems::Center)) {
@@ -202,7 +162,6 @@ pub fn app() -> Element {
                         .margin_bottom(px(if layout.get().wide { 26 } else { 18 }))
                 })) {
                     Text(value: "みんなの写真", style: computed(move || text_style(INK, if layout.get().wide { 42 } else { 29 }, 800)))
-                    Text(value: "アルバムから探す。端末の写真も、ここでプレビュー。", style: text_style(MUTED, 13, 400))
                 }
                 View(style: computed(move || {
                     if layout.get().wide {
@@ -217,29 +176,28 @@ pub fn app() -> Element {
                     })) {
                         View(style: row().gap(px(9)).align_items(AlignItems::Center)) {
                             Input(
-                                text: query,
+                                input_ref: search,
                                 placeholder: PLACEHOLDER,
                                 placeholder_color: "#5c655b",
+                                on_submit: move |_| search_library(library),
                                 style: field().flex_grow(1.0).flex_basis(px(0)).min_width(px(0)),
                             )
                             View(
                                 style: button(false),
-                                on_tap: move |_| query.set(String::new()),
+                                on_tap: move |_| search_library(library),
                             ) {
-                                Text(value: "クリア", style: text_style(GREEN, 12, 700))
+                                Text(value: "検索", style: text_style(GREEN, 12, 700))
                             }
                         }
-                        View(style: row().align_items(AlignItems::Center).justify_content(JustifyContent::SpaceBetween)) {
-                            Text(value: "写真一覧", style: text_style(INK, 17, 750))
-                            Text(value: count, style: text_style(MUTED, 12, 600))
+                        Text(value: "写真一覧", style: text_style(INK, 17, 750))
+                        Show(when: move || !library.notice.with(String::is_empty)) {
+                            Text(value: library.notice, style: text_style(MUTED, 14, 500))
                         }
                         View(style: row().flex_wrap(FlexWrap::Wrap).gap(px(GAP))) {
                             ForEach(
-                                each: matches,
-                                key: |index: &usize| *index,
-                                children: move |index: ReadSignal<usize>| {
-                                    let index = index.get_untracked();
-                                    let photo = &PHOTOS[index];
+                                each: move || library.page.with(|page| page.photos.clone()),
+                                key: |photo: &Photo| photo.id.clone(),
+                                children: move |photo: ReadSignal<Photo>| {
                                     render! {
                                         View(
                                             style: computed(move || {
@@ -249,25 +207,32 @@ pub fn app() -> Element {
                                             on_tap: move |_| {
                                                 if local.with(|p| p.as_ref().is_some_and(LocalPhoto::saving)) { return; }
                                                 upload::clear(local);
-                                                selected.set(Some(index));
+                                                let photo = photo.get();
+                                                source.set(String::new());
                                                 error.set(String::new());
+                                                selected.set(Some(photo.clone()));
+                                                library::preview(photo, selected, source, error);
                                             },
                                         ) {
-                                            Image(src: photo.src, mode: ImageMode::AspectFill, style: computed(move || {
-                                                let tile = layout.get().tile;
-                                                Css::new().width(px(tile)).height(px((tile * 0.69).round())).border_radius(px(13))
-                                            }))
-                                            View(style: column().gap(px(3)).padding(px(9))) {
-                                                Text(value: photo.title, style: text_style(INK, 13, 700))
-                                                Text(value: photo.tags, style: text_style(MUTED, 11, 400))
+                                            View(style: column().padding(px(12))) {
+                                                Text(value: computed(move || photo.get().title), style: text_style(INK, 13, 700))
                                             }
                                         }
                                     }
                                 },
                             )
                         }
-                        Show(when: move || matches().is_empty()) {
-                            Text(value: "該当する写真がありません。", style: text_style(MUTED, 14, 500))
+                        View(style: row().gap(px(8))) {
+                            Show(when: move || library.offset.get() > 0) {
+                                View(style: button(false), on_tap: move |_| library.step(false)) {
+                                    Text(value: "前へ", style: text_style(GREEN, 12, 700))
+                                }
+                            }
+                            Show(when: move || library.page.with(|page| page.more)) {
+                                View(style: button(false), on_tap: move |_| library.step(true)) {
+                                    Text(value: "次へ", style: text_style(GREEN, 12, 700))
+                                }
+                            }
                         }
                     }
                     View(style: computed(move || {
@@ -287,13 +252,13 @@ pub fn app() -> Element {
                             }
                         }
                         Show(when: has_preview) {
-                            Show(when: move || !local.with(|p| p.as_ref().is_some_and(LocalPhoto::raw))) {
+                            Show(when: move || !is_raw() && !preview_src.with(String::is_empty)) {
                             Image(
                                 src: preview_src,
                                 mode: ImageMode::AspectFit,
                                 on_error: move |_: whisker_image::ImageEvent| error.set(if local.with(Option::is_some) {
                                     "このブラウザでは元の写真をプレビューできません。原本は保存できます。".into()
-                                } else { "この画像を表示できませんでした。".into() }),
+                                } else { "この画像を表示できませんでした。「ファイルを開く」で取得できます。".into() }),
                                 style: computed(move || {
                                     let size = layout.get();
                                     Css::new().width(percent(100))
@@ -302,19 +267,28 @@ pub fn app() -> Element {
                                 }),
                             )
                             }
-                            Show(when: move || local.with(|p| p.as_ref().is_some_and(LocalPhoto::raw))) {
-                                Text(value: "Apple ProRAW（DNG）は原本のまま保存します。", style: text_style(MUTED, 12, 400))
+                            Show(when: is_raw) {
+                                Text(value: "Apple ProRAW（DNG）はファイルとして開けます。", style: text_style(MUTED, 12, 400))
                             }
                             View(style: row().gap(px(8)).align_items(AlignItems::Center)) {
-                                Text(value: computed(move || if local.get().is_some() { "端末の写真".to_string() } else { "アルバム".to_string() }),
+                                Text(value: computed(move || if local.with(Option::is_some) { "端末の写真".to_string() } else { "保存済み".to_string() }),
                                     style: text_style(GREEN, 11, 700).background_color(Color::hex(PALE)).border_radius(px(6)).padding(px(5)).flex_shrink(0.0))
                                 Text(value: preview_title, style: text_style(INK, 13, 700).flex_shrink(1.0))
+                            }
+                            Show(when: move || selected.with(Option::is_some)) {
+                                View(style: button(false), on_tap: move |_| {
+                                    if let Some(photo) = selected.get() {
+                                        library::open(photo, selected, error);
+                                    }
+                                }) {
+                                    Text(value: "ファイルを開く", style: text_style(GREEN, 12, 700))
+                                }
                             }
                         }
                         Show(when: move || !has_preview()) {
                             Text(value: "一覧から選ぶか、端末の写真を開けます。", style: text_style(MUTED, 12, 400))
                         }
-                        Show(when: move || local.with(Option::is_some), children: std::rc::Rc::new(move || upload::options(local, error).into_view()))
+                        Show(when: move || local.with(Option::is_some), children: std::rc::Rc::new(move || upload::options(local, error, library, search).into_view()))
                         Show(when: move || !error.with(String::is_empty)) {
                             Text(value: error, style: text_style(0x913421, 12, 600))
                         }
@@ -322,6 +296,19 @@ pub fn app() -> Element {
                 }
             }
         }
+    }
+}
+
+fn search_library(library: Library) {
+    // Read the native field at submission so a just-committed IME value is included.
+    let input = web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.get_element_by_id("whisker-root"))
+        .and_then(|host| host.shadow_root())
+        .and_then(|root| root.query_selector("input").ok().flatten())
+        .and_then(|element| element.dyn_into::<HtmlInputElement>().ok());
+    if let Some(input) = input {
+        library.load(input.value(), 0);
     }
 }
 

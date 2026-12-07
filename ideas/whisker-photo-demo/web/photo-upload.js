@@ -12,20 +12,44 @@ window.remioOptimizePhoto = (file, signal) => new Promise((resolve, reject) => {
   worker.postMessage(file);
 });
 
-window.remioSavePhoto = async (id, mode, mime, blob) => {
-  const headers = { 'Content-Type': mime, 'X-Remio-Storage-Mode': mode };
-  if (mime === 'image/x-adobe-dng') {
-    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
-    headers['X-Remio-SHA256'] = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+async function api(path, options) {
+  const response = await fetch(path, options);
+  if (!response.ok || response.redirected) {
+    const messages = {
+      401: '写真ライブラリを使うにはログインしてください。',
+      403: 'この写真ライブラリにアクセスする権限がありません。',
+      404: '保存済みの写真が見つかりません。',
+      409: '同じ保存 ID で別の写真が登録されています。',
+      413: '写真が保存できるサイズを超えています。',
+      415: '対応する写真ファイルを選択してください。',
+    };
+    throw new Error(messages[response.status] || '接続を確認して再試行してください。');
   }
-  const response = await fetch(`/api/uploads/${id}`, {
-    method: 'PUT',
-    headers,
-    body: blob,
-  });
+  return response;
+}
+
+window.remioListPhotos = async (query, offset) => {
+  const params = new URLSearchParams({ q: query, offset: String(offset) });
+  return (await api(`/api/photos?${params}`)).text();
+};
+
+window.remioPreviewPhoto = async (id, download) => {
+  const { url } = await (await api(`/api/photos/${id}?download=${download}`)).json();
+  return url;
+};
+
+window.remioOpenPhoto = url => window.location.assign(url);
+
+window.remioSavePhoto = async (id, mode, title, mime, blob) => {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
+  const headers = {
+    'Content-Type': mime,
+    'X-Remio-Storage-Mode': mode,
+    'X-Remio-Title': encodeURIComponent(title),
+    'X-Remio-SHA256': Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join(''),
+  };
+  const response = await api(`/api/photos/${id}`, { method: 'PUT', headers, body: blob });
   if (response.status !== 204) {
-    throw new Error(response.status === 409
-      ? 'この写真は別の方法で保存済みです。'
-      : '保存できませんでした。接続を確認して再試行してください。');
+    throw new Error('保存できませんでした。接続を確認して再試行してください。');
   }
 };

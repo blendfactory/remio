@@ -44,3 +44,18 @@ npx --package=wrangler@4.171.0 -- node tests/smoke.mjs
 - Worker に `ACCESS_ISSUER`、`ACCESS_AUDIENCE`、`REMIO_FAMILY_ID` と Worker シークレット `PREVIEW_SIGNING_KEY` を設定します。署名キーには 32 バイト以上のランダム値を使います。管理者が本人確認を行い、Access の `iss` と `sub` だけを D1 の既存 User に紐付けます。トークンをログに出力せず、構成や D1 にメールアドレスを記録しません。
 - サンプル写真で実際の Access ログイン、保存、検索、プレビューを確認します。iPhone 実機では HEIC／HEIF、HDR・深度情報、ProRAW の保存とブラウザのプレビュー挙動を確認します。
 - Workers の呼び出しログで CPU 時間と経過時間を採取し、Workers Free の HTTP リクエストあたり 10 ms の CPU 上限と照合します。コールド起動と通常時に、想定サイズの原本・AVIF、一覧、URL 発行、R2 配信を測ります。テストの応答時間はローカルでの HTTP 往復です。クラウドの CPU 時間は別途確認が必要です。 [Cloudflare Workers の制限](https://developers.cloudflare.com/workers/platform/limits/)
+
+## R2 の使用量上限とサンプル写真の期限
+
+Worker は保存を始める前に D1 で家族の保存容量を予約し、合計 1 GB を超える新規アップロードを拒否します。保存処理中の写真も予約に含めます。`REMIO_STORAGE_LIMIT_BYTES` を指定すると、この上限を引き下げられます。同時に届いたアップロードは D1 の同じ書き込みで容量判定と予約を行います。再試行時に同じ保存 ID の容量を二重に計上しません。
+
+R2 を呼び出す前に、Worker は UTC 日ごとに Class A（書き込み）1,000 回、Class B（読み出しや存在確認）10,000 回までに制限します。失敗する場合があるリクエストも先に計上します。残り枠の確認に失敗した際は R2 を呼び出さず、日次上限に達した操作は日本時間の午前 9 時以降に再開できます。この上限は Remio Worker が行う操作に適用されます。請求は同じアカウントの他の R2 利用も合算されます。 [Cloudflare R2 の料金](https://developers.cloudflare.com/r2/pricing/)
+
+サンプルでのクラウド検証には、承認後に `sample` 環境の D1 と専用の非公開 R2 バケット `remio-phase0-samples` を使います。試験用バケットの `photos/` にだけ、保存から 7 日で消去するルールを追加します。既存のライフサイクルルールも保持するため、ルールを追加するコマンドを使います。 [Cloudflare R2 のライフサイクル設定](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)
+
+```sh
+npx wrangler@4.171.0 r2 bucket lifecycle add remio-phase0-samples expire-sample-photos photos/ --expire-days 7
+npx wrangler@4.171.0 r2 bucket lifecycle list remio-phase0-samples
+```
+
+試験用 D1 は使い捨てです。R2 が期限切れ写真を削除しても D1 の予約と一覧行は残るため、次の検証前に試験データを整理します。実写真のバケットにはこの期限を適用しません。

@@ -51,11 +51,11 @@ async function request(path, token, expected, options = {}, label) {
   const response = await fetch(new URL(path, base), { ...options, headers });
   const bytes = Buffer.from(await response.arrayBuffer());
   if (label) (timings[label] ??= []).push(performance.now() - start);
-  assert.equal(response.status, expected, `${options.method || 'GET'} ${new URL(path, base).pathname}: ${bytes}`);
+  assert.ok([expected].flat().includes(response.status), `${options.method || 'GET'} ${new URL(path, base).pathname}: expected ${expected}, got ${response.status} ${bytes}`);
   if (new URL(path, base).pathname.startsWith('/api/')) {
     assert.equal(response.headers.get('cache-control'), 'private, no-store');
   }
-  return { bytes, headers: response.headers, json: () => JSON.parse(bytes.toString()) };
+  return { bytes, status: response.status, headers: response.headers, json: () => JSON.parse(bytes.toString()) };
 }
 
 function upload(id, token, expected, { bytes = original, mime = 'image/jpeg',
@@ -154,7 +154,21 @@ async function verify(owner) {
   d1('execute', 'DB', '--command', "UPDATE family_memberships SET status = 'inactive' WHERE user_id = 'test-member'");
   await request(memberLink, member, 403);
   await request(api, member, 403);
-  console.log('PASS: JWT, family authorization, private R2, original and AVIF bytes, ticket scope and revocation.');
+  const simultaneous = await Promise.all([
+    upload(randomUUID(), owner, [204, 507]),
+    upload(randomUUID(), owner, [204, 507]),
+  ]);
+  assert.deepEqual(simultaneous.map(result => result.status).sort(), [204, 507]);
+  await upload(originalId, owner, 204);
+
+  d1('execute', 'DB', '--command', "UPDATE r2_daily_operations SET used = CASE operation WHEN 'read' THEN 9999 ELSE 999 END WHERE day = date('now')");
+  await request(ownerLink, owner, 200);
+  await request(ownerLink, owner, 429);
+  await upload(originalId, owner, 429); // The last write was reserved, but its fallback HEAD is blocked.
+  d1('execute', 'DB', '--command', "UPDATE r2_daily_operations SET used = 9999 WHERE day = date('now') AND operation = 'read'");
+  await upload(originalId, owner, 429);
+  await request(ownerLink, owner, 200);
+  console.log('PASS: JWT, family authorization, private R2, original and AVIF bytes, ticket scope, revocation, and R2 budgets.');
   for (const [name, samples] of Object.entries(timings)) {
     samples.sort((a, b) => a - b);
     console.log(`${name}: ${samples[Math.floor(samples.length / 2)].toFixed(1)} ms median local response time (n=${samples.length})`);
@@ -166,6 +180,7 @@ d1('execute', 'DB', '--file', 'tests/fixtures.sql');
 const server = spawn(wrangler, [
   'dev', ...local, '--ip', '127.0.0.1', '--port', String(port),
   '--var', `ACCESS_ISSUER:${issuer}`, '--var', `ACCESS_AUDIENCE:${audience}`,
+  '--var', `REMIO_STORAGE_LIMIT_BYTES:${original.length * 3 + avif.length}`,
   '--var', 'REMIO_FAMILY_ID:test-family', '--var', `PREVIEW_SIGNING_KEY:${randomBytes(32).toString('hex')}`,
   '--var', `REMIO_TEST_JWKS:${JSON.stringify({ keys: [jwk] })}`,
 ], { ...options, stdio: ['ignore', 'pipe', 'pipe'] });

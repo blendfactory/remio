@@ -1,5 +1,6 @@
 mod access;
 mod media;
+mod r2_budget;
 
 use axum::{
     Json, Router,
@@ -224,11 +225,13 @@ async fn save_photo(
     let [id_param, family, user] = owner.clone();
     library.db.prepare(
         "INSERT INTO photos (id, family_id, uploader_id, title, mime, bytes, sha256, storage_mode, status)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'pending') ON CONFLICT(id) DO NOTHING",
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'pending'
+         WHERE ?6 + (SELECT COALESCE(SUM(bytes), 0) FROM photos WHERE family_id = ?2) <= ?9
+         ON CONFLICT(id) DO NOTHING",
     ).bind(&[
         id_param, family, user, upload.title.as_str().into(), upload.mime.as_str().into(),
         JsValue::from_f64(upload.bytes as f64), upload.sha256.as_str().into(),
-        upload.storage_mode.as_str().into(),
+        upload.storage_mode.as_str().into(), JsValue::from_f64(r2_budget::storage_limit(&env)? as f64),
     ]).map_err(internal)?.run().await.map_err(internal)?;
     let reserved = library
         .db
@@ -241,11 +244,28 @@ async fn save_photo(
         .first::<Upload>(None)
         .await
         .map_err(internal)?;
-    if reserved.as_ref() != Some(&upload) {
-        return Err(StatusCode::CONFLICT);
+    match reserved {
+        Some(reserved) if reserved == upload => {}
+        Some(_) => return Err(StatusCode::CONFLICT),
+        None => {
+            let claimed: Option<String> = library
+                .db
+                .prepare("SELECT id FROM photos WHERE id = ?1")
+                .bind(&[id.as_str().into()])
+                .map_err(internal)?
+                .first(Some("id"))
+                .await
+                .map_err(internal)?;
+            return Err(if claimed.is_some() {
+                StatusCode::CONFLICT
+            } else {
+                StatusCode::INSUFFICIENT_STORAGE
+            });
+        }
     }
     let key = format!("photos/{id}");
     let bucket = env.bucket("PHOTOS").map_err(internal)?;
+    r2_budget::reserve(&library.db, r2_budget::Operation::Write).await?;
     let stored = bucket
         .put(&key, data)
         .only_if(Conditional {
@@ -262,6 +282,7 @@ async fn save_photo(
         .await
         .map_err(internal)?;
     if stored.is_none() {
+        r2_budget::reserve(&library.db, r2_budget::Operation::Read).await?;
         let prior = bucket
             .head(&key)
             .await
@@ -382,6 +403,7 @@ async fn read_photo(
     preview_mac(&env, &library, &id, ticket.expires, ticket.download)?
         .verify_slice(&signature)
         .map_err(|_| StatusCode::FORBIDDEN)?;
+    r2_budget::reserve(&library.db, r2_budget::Operation::Read).await?;
     let object = env
         .bucket("PHOTOS")
         .map_err(internal)?

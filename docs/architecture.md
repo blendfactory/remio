@@ -49,6 +49,8 @@ Use Cloudflare D1 on Workers Free for Phase 0, with a Worker binding and version
 
 Use private Cloudflare R2 Standard for Phase 0 photo originals and preview derivatives. Keep public bucket endpoints disabled and issue short-lived preview URLs after Asset authorization. Use the Asia-Pacific location hint. Japan remains preferred where available. Phase 0 does not require photo storage to be pinned to Japan. See [ADR-0006](adr/0006-use-private-r2-for-private-experiment-photos.md).
 
+For Phase 0 photo uploads, offer client-side AVIF optimization as an explicit storage choice. When a User chooses AVIF-only storage, send and retain that AVIF as the Asset's source file. See [MED-01](requirements.md#mvp-functional-requirements).
+
 ### Executable specifications
 
 Remio adopts FSL incrementally for domain behavior where operation order, roles, permissions, or state combinations can violate important rules. The first specification slice covers Family membership and roles, Asset ownership, cross-Family sharing, and Event assignment.

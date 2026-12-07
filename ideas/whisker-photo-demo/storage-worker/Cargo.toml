@@ -1,0 +1,17 @@
+[package]
+name = "remio-photo-upload-probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+axum = { version = "0.8", default-features = false }
+futures-util = { version = "0.3", default-features = false }
+sha2 = "0.11"
+tower-service = "0.3"
+wasm-bindgen = "=0.2.127"
+wasm-bindgen-futures = "0.4"
+worker = { version = "=0.8.5", features = ["http", "axum"] }

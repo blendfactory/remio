@@ -14,7 +14,7 @@ Family content is fragmented across phones, cloud drives, chat apps, paper notic
 2. **Ownership before sharing:** every Asset belongs to exactly one owning Family; record its uploader separately and grant access explicitly.
 3. **Consent at every boundary:** Family membership, Family connections, and Asset sharing are affirmative actions.
 4. **AI with provenance:** label derived output, retain its source, and support correction.
-5. **Originals are durable:** normalize and compress into derivatives without silently replacing originals.
+5. **Uploaded sources are durable:** keep the uploaded file intact. Users can choose to upload a device-optimized AVIF as the only retained source for a photo.
 6. **Inclusive families:** do not encode one household structure as the only family structure.
 
 ## Glossary

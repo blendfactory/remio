@@ -20,9 +20,13 @@ Priority uses MoSCoW: Must, Should, Could, Won't (for MVP).
 | SRCH-01 | Must     | Users can search authorized Assets by filename, metadata, OCR, transcript, and semantic similarity | Results never include unauthorized content or snippets                            |
 | AI-01   | Must     | Images/documents can produce OCR and searchable embeddings                                         | Derived data records model/version/provenance                                     |
 | AI-02   | Must     | Audio/video can produce transcripts and embeddings                                                 | Language/support limitations are shown                                            |
-| MED-01  | Must     | Service creates safe previews, thumbnails, and normalized derivatives                              | Original is retained; derivative lineage and checksum stored                      |
+| MED-01  | Must     | Service creates safe previews, thumbnails, and normalized derivatives                              | The uploaded source is retained; derivative lineage and checksum are stored      |
 | PRI-01  | Must     | Users can export account-owned data and initiate deletion                                          | Retention/deletion status is visible                                              |
 | AUD-01  | Must     | Sensitive membership, sharing, and deletion actions are audited                                    | Audit data is tamper-resistant and access-controlled                              |
+
+For Phase 0 photo uploads, offer original-file storage and an explicit option to save only an AVIF optimized on the device. Show the input and output sizes and a preview before the User chooses. Explain that Remio can export the saved AVIF but cannot recover the unuploaded source file. If optimization is unavailable, fails, or produces a file no smaller than the source, keep original-file storage available for the User to choose.
+
+Accept iPhone still photos in HEIC or HEIF, JPEG, and PNG, and preserve Apple ProRAW (DNG) as an original. Offer on-device AVIF optimization for supported still photos and preserve the original-file option for photos with detected HDR, depth, or sequence data.
 
 ## MVP non-functional requirements
 

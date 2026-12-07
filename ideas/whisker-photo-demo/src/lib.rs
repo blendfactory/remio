@@ -1,9 +1,13 @@
 use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
-use web_sys::{Event, HtmlInputElement, Url};
+use web_sys::{Event, HtmlInputElement};
 use whisker::css::{AlignItems, FlexDirection, FlexWrap, FontWeight, JustifyContent};
 use whisker::prelude::*;
+use whisker::runtime::view::IntoView;
 use whisker_image::{Image, ImageMode};
 use whisker_input::Input;
+
+mod upload;
+use upload::LocalPhoto;
 
 const PAPER: u32 = 0xf5f2ea;
 const WHITE: u32 = 0xfffdf8;
@@ -54,12 +58,6 @@ const PHOTOS: [Photo; 6] = [
     },
 ];
 
-#[derive(Clone)]
-struct LocalPhoto {
-    title: String,
-    url: String,
-}
-
 #[derive(Clone, Copy, PartialEq)]
 struct Layout {
     page: f32,
@@ -101,6 +99,9 @@ impl Layout {
 
 #[wasm_bindgen(start)]
 pub fn start() -> Result<(), JsValue> {
+    if web_sys::window().is_none() {
+        return Ok(());
+    }
     let config = whisker_web::WebAppConfig::new("Remio — 写真ライブラリ")
         .with_module(
             whisker_image::__whisker_element_module_definition(),
@@ -122,9 +123,9 @@ pub fn app() -> Element {
     let error = signal(String::new());
     let viewport = whisker::viewport();
     let layout = computed(move || Layout::new(viewport.get().width));
-    let dispatcher = whisker::runtime_dispatcher().expect("mounted Whisker runtime");
 
     if let Some(input) = file_input() {
+        let dispatcher = whisker::runtime_dispatcher().expect("mounted Whisker runtime");
         let input_for_change = input.clone();
         let change = Closure::<dyn FnMut(Event)>::new(move |_| {
             let Some(file) = input_for_change.files().and_then(|files| files.get(0)) else {
@@ -132,25 +133,19 @@ pub fn app() -> Element {
             };
             input_for_change.set_value("");
             // DOM events run outside Whisker's runtime. Post signal updates back to it.
-            if !file.type_().starts_with("image/") {
-                dispatcher.post(move || error.set("画像ファイルを選択してください。".into()));
-                return;
-            }
-            let Ok(url) = Url::create_object_url_with_blob(&file) else {
-                dispatcher.post(move || error.set("写真を読み込めませんでした。".into()));
-                return;
-            };
-            let photo = LocalPhoto {
-                title: file.name(),
-                url: url.clone(),
-            };
+            upload::PENDING_FILE.replace(Some(file));
             if !dispatcher.post(move || {
-                drop_local(local);
-                local.set(Some(photo));
-                selected.set(None);
-                error.set(String::new());
+                if let Some(file) = upload::PENDING_FILE.take() {
+                    match upload::select(file, local) {
+                        Ok(()) => {
+                            selected.set(None);
+                            error.set(String::new());
+                        }
+                        Err(message) => error.set(message.into()),
+                    }
+                }
             }) {
-                let _ = Url::revoke_object_url(&url);
+                upload::PENDING_FILE.take();
             }
         });
         if input
@@ -186,7 +181,7 @@ pub fn app() -> Element {
         local.with(|file| {
             file.as_ref().map_or_else(
                 || PHOTOS[selected.get().unwrap_or(0)].src.to_string(),
-                |file| file.url.clone(),
+                |file| file.source().to_string(),
             )
         })
     });
@@ -252,7 +247,8 @@ pub fn app() -> Element {
                                                     .background_color(Color::hex(WHITE)).border_radius(px(13))
                                             }),
                                             on_tap: move |_| {
-                                                drop_local(local);
+                                                if local.with(|p| p.as_ref().is_some_and(LocalPhoto::saving)) { return; }
+                                                upload::clear(local);
                                                 selected.set(Some(index));
                                                 error.set(String::new());
                                             },
@@ -282,6 +278,7 @@ pub fn app() -> Element {
                         View(style: row().gap(px(8)).align_items(AlignItems::Center).justify_content(JustifyContent::SpaceBetween)) {
                             Text(value: "プレビュー", style: text_style(INK, 17, 750))
                             View(style: button(true), on_tap: move |_| {
+                                if local.with(|p| p.as_ref().is_some_and(LocalPhoto::saving)) { return; }
                                 if let Some(input) = file_input() {
                                     input.click();
                                 }
@@ -290,10 +287,13 @@ pub fn app() -> Element {
                             }
                         }
                         Show(when: has_preview) {
+                            Show(when: move || !local.with(|p| p.as_ref().is_some_and(LocalPhoto::raw))) {
                             Image(
                                 src: preview_src,
                                 mode: ImageMode::AspectFit,
-                                on_error: move |_: whisker_image::ImageEvent| error.set("この画像を表示できませんでした。".into()),
+                                on_error: move |_: whisker_image::ImageEvent| error.set(if local.with(Option::is_some) {
+                                    "このブラウザでは元の写真をプレビューできません。原本は保存できます。".into()
+                                } else { "この画像を表示できませんでした。".into() }),
                                 style: computed(move || {
                                     let size = layout.get();
                                     Css::new().width(percent(100))
@@ -301,6 +301,10 @@ pub fn app() -> Element {
                                         .border_radius(px(10)).background_color(Color::hex(PALE))
                                 }),
                             )
+                            }
+                            Show(when: move || local.with(|p| p.as_ref().is_some_and(LocalPhoto::raw))) {
+                                Text(value: "Apple ProRAW（DNG）は原本のまま保存します。", style: text_style(MUTED, 12, 400))
+                            }
                             View(style: row().gap(px(8)).align_items(AlignItems::Center)) {
                                 Text(value: computed(move || if local.get().is_some() { "端末の写真".to_string() } else { "アルバム".to_string() }),
                                     style: text_style(GREEN, 11, 700).background_color(Color::hex(PALE)).border_radius(px(6)).padding(px(5)).flex_shrink(0.0))
@@ -310,6 +314,7 @@ pub fn app() -> Element {
                         Show(when: move || !has_preview()) {
                             Text(value: "一覧から選ぶか、端末の写真を開けます。", style: text_style(MUTED, 12, 400))
                         }
+                        Show(when: move || local.with(Option::is_some), children: std::rc::Rc::new(move || upload::options(local, error).into_view()))
                         Show(when: move || !error.with(String::is_empty)) {
                             Text(value: error, style: text_style(0x913421, 12, 600))
                         }
@@ -326,13 +331,6 @@ fn file_input() -> Option<HtmlInputElement> {
         .get_element_by_id("photo-file")?
         .dyn_into()
         .ok()
-}
-
-fn drop_local(local: RwSignal<Option<LocalPhoto>>) {
-    if let Some(file) = local.get_untracked() {
-        let _ = Url::revoke_object_url(&file.url);
-        local.set(None);
-    }
 }
 
 fn row() -> Css {

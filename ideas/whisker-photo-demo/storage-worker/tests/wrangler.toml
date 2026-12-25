@@ -1,6 +1,7 @@
 name = "remio-phase0-local-fixtures"
 main = "../build-local/index.js"
 compatibility_date = "2026-12-07"
+compatibility_flags = ["fetch_redirect_error"]
 workers_dev = false
 preview_urls = false
 

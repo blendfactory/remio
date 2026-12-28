@@ -19,7 +19,7 @@ See [ADR-0003](adr/0003-private-web-experiment-and-staged-expansion.md).
 - Photo storage: [private Cloudflare R2 Standard](architecture.md#object-storage)
 - Account model: [two manually linked Access identities](security-privacy.md#private-experiment-access) for two Users in one Family, preserving User, Family, Asset ownership, and uploader boundaries
 - Initial Family roles: project owner as Boss and spouse as Member
-- Product slice: authenticated photo upload with original or AVIF-only storage, safe previews, limited AI-assisted retrieval, processing status and retry, update/delete, export, and cost measurement
+- Product slice: authenticated photo upload with lossless AVIF by default when smaller than the input and user-selected original storage, safe previews, limited AI-assisted retrieval, processing status and retry, update/delete, export, and cost measurement
 - Goal: establish whether both participants repeatedly preserve and retrieve real family content and whether the experience is more useful than folder-only organization
 
 Family Connections, public registration, billing, native applications, biometric processing, and worldwide availability are not required for this phase.

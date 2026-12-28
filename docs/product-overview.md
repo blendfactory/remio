@@ -14,7 +14,7 @@ Family content is fragmented across phones, cloud drives, chat apps, paper notic
 2. **Ownership before sharing:** every Asset belongs to exactly one owning Family; record its uploader separately and grant access explicitly.
 3. **Consent at every boundary:** Family membership, Family connections, and Asset sharing are affirmative actions.
 4. **AI with provenance:** label derived output, retain its source, and support correction.
-5. **Uploaded sources are durable:** keep the uploaded file intact. Users can choose to upload a device-optimized AVIF as the only retained source for a photo.
+5. **Photo storage keeps files compact:** resize photos to at most 1,024 pixels on the long edge and save the resized pixels as lossless AVIF by default when it is smaller than the input. Users choose whether to save the original file, which Remio retains byte for byte when saved.
 6. **Inclusive families:** do not encode one household structure as the only family structure.
 
 ## Glossary
@@ -28,7 +28,7 @@ Family content is fragmented across phones, cloud drives, chat apps, paper notic
 | Member      | Family participant who cannot delete Assets                                                         | Working label                                |
 | Connection  | Approved relationship between two Families                                                          | Confirmed concept                            |
 | Asset       | Photo, video, audio, or document owned by exactly one Family, with its uploader recorded separately | Confirmed                                    |
-| Original    | Immutable uploaded byte stream                                                                      | Confirmed principle                          |
+| Original    | Immutable input file retained when the User chooses to save it                                      | Confirmed principle                          |
 | Derivative  | Traceable normalized, thumbnail, preview, compressed, OCR, transcript, or embedding output          | Confirmed                                    |
 | Share grant | Revocable, per-Asset viewing permission from its owning Family to a connected Family                | Confirmed concept                            |
 | Event       | Occasion with a period; an Asset may belong to at most one Event                                    | Confirmed concept                            |

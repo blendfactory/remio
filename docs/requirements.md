@@ -20,13 +20,13 @@ Priority uses MoSCoW: Must, Should, Could, Won't (for MVP).
 | SRCH-01 | Must     | Users can search authorized Assets by filename, metadata, OCR, transcript, and semantic similarity | Results never include unauthorized content or snippets                            |
 | AI-01   | Must     | Images/documents can produce OCR and searchable embeddings                                         | Derived data records model/version/provenance                                     |
 | AI-02   | Must     | Audio/video can produce transcripts and embeddings                                                 | Language/support limitations are shown                                            |
-| MED-01  | Must     | Service creates safe previews, thumbnails, and normalized derivatives                              | The uploaded source is retained; derivative lineage and checksum are stored      |
+| MED-01  | Must     | Service creates safe previews, thumbnails, and normalized derivatives                              | Derivative lineage and checksum are stored. User-selected originals are retained. |
 | PRI-01  | Must     | Users can export account-owned data and initiate deletion                                          | Retention/deletion status is visible                                              |
 | AUD-01  | Must     | Sensitive membership, sharing, and deletion actions are audited                                    | Audit data is tamper-resistant and access-controlled                              |
 
-For Phase 0 photo uploads, offer original-file storage and an explicit option to save only an AVIF optimized on the device. Show the input and output sizes and a preview before the User chooses. Explain that Remio can export the saved AVIF but cannot recover the unuploaded source file. If optimization is unavailable, fails, or produces a file no smaller than the source, keep original-file storage available for the User to choose.
+For Phase 0 photo uploads, default to lossless AVIF across supported input formats when it produces a smaller file. Downsize photos to a maximum long edge of 1,024 pixels while preserving aspect ratio. Keep smaller photos at their current resolution. Let the User choose whether to save the original file. Show the input and output sizes and a preview before saving. The User can export the saved file. An original can be recovered from Remio only if it was saved.
 
-Accept iPhone still photos in HEIC or HEIF, JPEG, and PNG, and preserve Apple ProRAW (DNG) as an original. Offer on-device AVIF optimization for supported still photos and preserve the original-file option for photos with detected HDR, depth, or sequence data.
+Accept iPhone still photos in HEIC or HEIF, JPEG, and PNG. Preserve the resized pixel values, bit depth, color, and supported transparency. Resize supported HDR gain maps in proportion to the primary image and preserve their gain parameters. Extract supported Exif and other image metadata from the input before conversion and store it in the database. Offer original-file storage if conversion fails, cannot preserve the image, or produces a file at least as large as the input. See [ADR-0008](adr/0008-use-lossless-avif-for-photo-storage.md).
 
 ## MVP non-functional requirements
 

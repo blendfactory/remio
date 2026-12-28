@@ -38,9 +38,18 @@ Authenticated
 
 1. Choose files and the owning Family.
 2. Confirm the owning Family; Remio records the signed-in User as uploader separately.
-3. Upload with progress and resumability.
-4. Show quarantine/processing states without implying success too early.
-5. Make accepted Asset visible; progressively add preview, OCR/transcript, and semantic search.
+3. For supported photos, show the smaller lossless AVIF as the default and offer a preview and size comparison. Explain the 1,024-pixel long-edge limit before saving. Let the User choose to save the original. If there is no smaller lossless AVIF, ask for that choice before uploading the original.
+4. Convert and upload the selected photos in one batch. Show per-photo processing and upload states and let users retry failed uploads.
+5. Show quarantine and processing states until the upload is accepted.
+6. Make the accepted Asset visible and progressively add preview, OCR or transcript, and semantic search.
+
+### Browse photos
+
+1. Pinch the photo grid to change its density while keeping the photo under the gesture in view.
+2. Tap a photo to open its detail. Swipe horizontally to move between adjacent photos.
+3. Pinch or double-tap to zoom, and drag to inspect the zoomed photo.
+4. Swipe down from the unzoomed photo to return to its position in the grid. Provide buttons for the same navigation and zoom controls.
+5. Load more photos as the user approaches the end of the grid.
 
 ### Search and inspect
 

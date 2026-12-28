@@ -12,7 +12,7 @@ This is a logical model, not a finalized database schema. IDs are opaque UUID/UL
 | FamilyMembership | family_id, user_id, role, status; unique active pair; role is Boss or Member; Users may have multiple Family memberships; each Family retains at least one active Boss |
 | FamilyInvitation | family_id, invited identity, role, token_digest, expires_at, accepted_at                                                                                               |
 | FamilyConnection | ordered family pair, requester, status, reviewed_by; no implicit Asset grant                                                                                           |
-| Asset            | id, owner_family_id, uploaded_by_user_id, event_id (nullable), media_kind, original_blob_id, status, captured_at; exactly one owning Family and at most one Event      |
+| Asset            | id, owner_family_id, uploaded_by_user_id, event_id (nullable), media_kind, stored_blob_id, original_blob_id (nullable), status, captured_at                           |
 | Blob             | storage_key, bytes, media_type, checksum, encryption_key_ref; never exposes provider URL as identity                                                                   |
 | AssetDerivative  | asset_id, kind, blob_id/data_ref, pipeline/version, source_checksum, status                                                                                            |
 | ShareGrant       | asset_id, shared_with_family_id, capability=view, granted_by_user_id, revoked_at; one explicit, revocable grant per Asset and recipient Family                         |
@@ -32,7 +32,8 @@ erDiagram
   FAMILY ||--o{ FAMILY_CONNECTION : participates
   FAMILY ||--o{ ASSET : owns
   USER ||--o{ ASSET : uploads
-  ASSET ||--|| BLOB : has_original
+  ASSET ||--|| BLOB : has_stored_file
+  ASSET ||--o| BLOB : may_retain_original
   ASSET ||--o{ ASSET_DERIVATIVE : produces
   ASSET ||--o{ SHARE_GRANT : grants
   FAMILY ||--o{ EVENT : organizes
@@ -50,6 +51,7 @@ Effective access is calculated from actor, the Asset's owning Family, active mem
 - A User may belong to multiple Families.
 - A Family has one or more Bosses, may have multiple Bosses, and has only Boss and Member roles; there is no Guest role.
 - An Asset has exactly one owning Family and separately records the User who uploaded it.
+- A saved photo references the retained file. Its original reference is present only when the User has saved the original. Supported image metadata comes from the input before conversion.
 - A Member cannot delete an Asset. Only a Boss of its owning Family can delete it.
 - Sharing is granted to a connected Family per Asset. The recipient has view-only access and cannot reshare it.
 - A bulk sharing operation freezes an explicit Asset selection and creates or revokes grants for each Asset; it does not create a dynamic collection-level grant.

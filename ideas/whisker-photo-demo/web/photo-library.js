@@ -56,6 +56,7 @@ class PhotoLibrary extends HTMLElement {
             <button id="save" type="button" hidden>まとめて変換・保存</button>
             <button id="choose-pending" type="button" hidden>選択待ちを原本にする</button>
           </div>
+          <p id="iphone-import" hidden>iPhone で HEIC のまま取り込むには、写真を「現在のフォーマット」「フルサイズ」で「ファイル」に保存し、ここで「ファイルを選択」を開いてください。写真ライブラリから直接選ぶ場合も、iPhone のオプションで同じ設定を選べます。</p>
           <p>写真ファイルには撮影場所などが残る場合があります。位置情報はデータベースに抽出しません。</p>
           <p>写真は長辺 1,024 px まで縮小し、小さくできる場合は可逆 AVIF で保存します。元の解像度で残すには「原本を保存」を選んでください。</p>
           <progress id="upload-progress" aria-label="写真の一括保存の進捗" hidden></progress>
@@ -127,6 +128,8 @@ class PhotoLibrary extends HTMLElement {
       this.action('search', form.querySelector('input').value);
     });
     this.get('pick').onclick = () => document.getElementById('photo-file').click();
+    this.get('iphone-import').hidden = !/iPhone|iPad|iPod/.test(navigator.userAgent) &&
+      !(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     this.get('save').onclick = () => this.action('save');
     this.get('choose-pending').onclick = () => {
       this.focusSave = true;

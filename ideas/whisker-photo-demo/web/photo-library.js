@@ -3,6 +3,7 @@ import { photoGestures } from './photo-gestures.js';
 
 const steps = [1, 3, 5, 15];
 const raw = 'image/x-adobe-dng';
+const kilobytes = new Intl.NumberFormat('ja', { style: 'unit', unit: 'kilobyte', maximumFractionDigits: 0 });
 
 export function pinchColumns(columns, ratio) {
   if (ratio > .78 && ratio < 1.28) return;
@@ -48,33 +49,52 @@ class PhotoLibrary extends HTMLElement {
     const root = this.attachShadow({ mode: 'open' });
     root.innerHTML = `
       <link rel="stylesheet" href="${new URL('./photo-library.css', import.meta.url)}">
+      <header class="library-header">
+        <h1>Remio</h1>
+        <div class="library-actions">
+          <button id="search-toggle" class="icon" type="button" aria-label="検索" aria-controls="search-form" aria-expanded="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg>
+          </button>
+          <details class="display-options">
+            <summary class="icon" aria-label="表示設定">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg>
+            </summary>
+            <div id="density" role="group" aria-label="一覧の列数"></div>
+          </details>
+          <button id="pick" class="icon primary" type="button" aria-label="写真を追加">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </div>
+        <form id="search-form" role="search" hidden>
+          <input type="search" aria-label="写真名で検索" placeholder="写真名で検索" maxlength="120">
+          <button type="submit">検索</button>
+        </form>
+      </header>
       <main>
-        <h1>みんなの写真</h1>
-        <section class="upload" aria-label="写真の保存">
-          <div class="toolbar">
-            <button id="pick" class="primary" type="button">写真を選ぶ</button>
-            <button id="save" type="button" hidden>まとめて変換・保存</button>
-          </div>
-          <p id="iphone-import" hidden>iPhone で HEIC のまま取り込むには、写真を「現在のフォーマット」「フルサイズ」で「ファイル」に保存し、ここで「ファイルを選択」を開いてください。写真ライブラリから直接選ぶ場合も、iPhone のオプションで同じ設定を選べます。</p>
-          <p>写真ファイルには撮影場所などが残る場合があります。位置情報はデータベースに抽出しません。</p>
-          <p>写真は縦横比を保って長辺 1,024 px まで縮小し、可逆 AVIF で保存します。変換できない写真は保存されません。</p>
-          <progress id="upload-progress" aria-label="写真の一括保存の進捗" hidden></progress>
-          <ul class="queue" aria-label="選択した写真" hidden></ul>
-          <p id="upload-notice" class="status" role="status"></p>
-        </section>
-        <section aria-labelledby="gallery-title">
-          <form class="toolbar" role="search">
-            <input type="search" aria-label="写真名で検索" placeholder="写真名で検索" maxlength="120">
-            <button type="submit">検索</button>
-          </form>
-          <h2 id="gallery-title">写真一覧</h2>
-          <div id="density" class="toolbar" role="group" aria-label="一覧の列数"></div>
-          <p id="notice" class="status" role="status"></p>
-          <div class="grid"></div>
-          <button id="more" type="button" hidden>もっと見る</button>
-        </section>
+        <div class="grid"></div>
+        <p id="notice" class="status" role="status"></p>
+        <button id="more" type="button" hidden>もっと見る</button>
       </main>
-      <dialog aria-labelledby="photo-title">
+      <dialog id="upload-sheet" aria-labelledby="upload-title">
+        <header class="sheet-header">
+          <h2 id="upload-title">写真を追加</h2>
+          <button id="close-upload" class="icon" type="button" aria-label="追加画面を閉じる" autofocus>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+          </button>
+        </header>
+        <div class="sheet-content">
+          <ul class="queue" aria-label="選択した写真"></ul>
+        </div>
+        <footer class="sheet-footer">
+          <p id="upload-notice" class="status" role="status"></p>
+          <progress id="upload-progress" aria-label="処理の進捗" hidden></progress>
+          <div class="sheet-actions">
+            <button id="pick-more" type="button">写真を追加</button>
+            <button id="save" class="primary" type="button" hidden>アップロード</button>
+          </div>
+        </footer>
+      </dialog>
+      <dialog id="photo-detail" aria-labelledby="photo-title">
         <header class="toolbar">
           <h2 id="photo-title" aria-live="polite"></h2>
           <button id="close" type="button" autofocus>閉じる</button>
@@ -96,7 +116,8 @@ class PhotoLibrary extends HTMLElement {
         <p id="download-notice" role="status"></p>
       </dialog>`;
     this.grid = root.querySelector('.grid');
-    this.dialog = root.querySelector('dialog');
+    this.dialog = this.get('photo-detail');
+    this.sheet = this.get('upload-sheet');
     this.media = root.querySelector('.media');
     this.frame = root.querySelector('.photo-frame');
     this.gestures = photoGestures(this.media, this.frame, {
@@ -121,14 +142,36 @@ class PhotoLibrary extends HTMLElement {
       }
       this.fillTiles();
     }, { rootMargin: '100px' });
-    const form = root.querySelector('form');
+    const form = this.get('search-form');
+    const search = form.querySelector('input');
+    const searchToggle = this.get('search-toggle');
+    const setSearchOpen = open => {
+      form.hidden = !open;
+      searchToggle.setAttribute('aria-expanded', String(open));
+      if (open) search.focus();
+    };
+    searchToggle.onclick = () => setSearchOpen(form.hidden);
     form.addEventListener('submit', event => {
       event.preventDefault();
-      this.action('search', form.querySelector('input').value);
+      this.action('search', search.value);
+      setSearchOpen(false);
+      searchToggle.focus({ preventScroll: true });
     });
-    this.get('pick').onclick = () => document.getElementById('photo-file').click();
-    this.get('iphone-import').hidden = !/iPhone|iPad|iPod/.test(navigator.userAgent) &&
-      !(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    form.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      setSearchOpen(false);
+      searchToggle.focus();
+    });
+    search.addEventListener('input', () => {
+      if (!search.value) this.action('search', '');
+    });
+    const pickFiles = () => document.getElementById('photo-file').click();
+    this.get('pick').onclick = () => {
+      if (this.state?.uploads.some(entry => entry.status !== 'saved')) this.openSheet();
+      else pickFiles();
+    };
+    this.get('pick-more').onclick = pickFiles;
+    this.get('close-upload').onclick = () => this.sheet.close();
     this.get('save').onclick = () => this.action('save');
     this.get('zoom').onclick = () => this.gestures.toggleZoom();
     const more = this.get('more');
@@ -159,7 +202,12 @@ class PhotoLibrary extends HTMLElement {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = `${columns}列`;
-      button.onclick = () => this.action('columns', String(columns));
+      button.onclick = () => {
+        const menu = this.get('density').parentElement;
+        menu.open = false;
+        menu.querySelector('summary').focus({ preventScroll: true });
+        this.action('columns', String(columns));
+      };
       this.get('density').append(button);
     }
     this.installGridPinch();
@@ -179,7 +227,7 @@ class PhotoLibrary extends HTMLElement {
       this.grid.replaceChildren();
       this.scrollTop = 0;
     }
-    this.get('notice').textContent = state.notice;
+    this.get('notice').textContent = state.notice || (!state.loading && !state.page.photos.length ? '写真がありません' : '');
     this.get('more').hidden = !state.page.more && !state.failed;
     this.get('more').textContent = state.failed ? '一覧を再試行' : 'もっと見る';
     this.get('more').setAttribute('aria-disabled', String(state.loading));
@@ -188,6 +236,10 @@ class PhotoLibrary extends HTMLElement {
       if (!this.tiles.has(photo.id)) this.addTile(photo);
     }
     this.renderQueue(state);
+    if (state.upload_selection !== this.uploadSelection) {
+      this.uploadSelection = state.upload_selection;
+      if (state.uploads.length) this.openSheet();
+    }
     const photo = state.page.photos[state.selected];
     this.get('previous').setAttribute('aria-disabled', String(!photo || state.selected === 0));
     this.get('next').setAttribute('aria-disabled', String(!photo ||
@@ -226,81 +278,60 @@ class PhotoLibrary extends HTMLElement {
     this.pinchAnchor = null;
   }
 
+  openSheet() {
+    if (!this.sheet.open) this.sheet.showModal();
+  }
+
   renderQueue(state) {
     const queue = this.shadowRoot.querySelector('.queue');
     const ids = new Set(state.uploads.map(entry => entry.id));
     for (const [id, row] of this.queueRows) {
       if (!ids.has(id)) { row.li.remove(); this.queueRows.delete(id); }
     }
-    let queued = 0;
+    let ready = 0;
     let failed = 0;
+    const converting = state.uploads.some(entry => entry.status === 'queued' || entry.status === 'preparing');
     for (const entry of state.uploads) {
       let row = this.queueRows.get(entry.id);
       if (!row) {
         const li = document.createElement('li');
         li.innerHTML = `
-          <div class="queue-entry">
-            <div class="toolbar">
-              <strong></strong>
-              <button class="compare" type="button" hidden>可逆 AVIF と比較</button>
-              <button class="remove" type="button">取り除く</button>
-            </div>
-            <p class="entry-notice"></p>
-            <div class="comparison" hidden>
-              <div class="samples">
-                <figure><img alt="元の写真"><figcaption></figcaption></figure>
-                <figure><img alt="可逆 AVIF"><figcaption></figcaption></figure>
-              </div>
-            </div>
-          </div>`;
-        const title = li.querySelector('strong');
+          <div class="queue-image"><img alt="" hidden></div>
+          <div class="queue-info"><strong></strong><p class="entry-notice"></p></div>
+          <button class="icon remove" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>
+          </button>`;
         const notice = li.querySelector('.entry-notice');
-        const compare = li.querySelector('.compare');
+        const image = li.querySelector('img');
         const remove = li.querySelector('.remove');
-        const comparison = li.querySelector('.comparison');
-        title.textContent = entry.title;
+        li.querySelector('strong').textContent = entry.title;
         remove.setAttribute('aria-label', `${entry.title}を取り除く`);
-        compare.setAttribute('aria-label', `${entry.title}を可逆 AVIF と比較`);
-        compare.onclick = () => this.action('compare', entry.id);
         remove.onclick = () => {
           this.action('remove', entry.id);
-          this.get('pick').focus();
+          this.get('pick-more').focus();
         };
         queue.append(li);
-        row = { li, notice, remove, compare, comparison };
+        row = { li, notice, image, remove };
         this.queueRows.set(entry.id, row);
       }
       row.notice.dataset.status = entry.status;
-      row.notice.textContent = entry.notice || `${(entry.bytes / 1024 / 1024).toFixed(2)} MiB`;
+      row.notice.textContent = entry.notice || (entry.preview
+        ? `変換済み · ${kilobytes.format(entry.preview.bytes / 1000)}`
+        : '変換待ち');
+      if (entry.preview && row.image.hidden) {
+        row.image.src = entry.preview.preview_url;
+        row.image.hidden = false;
+      }
       row.remove.disabled = state.busy;
-      const showComparison = Boolean(entry.comparison);
-      row.compare.hidden = showComparison || entry.status !== 'queued';
-      row.compare.setAttribute('aria-disabled', String(state.busy));
-      if (showComparison && row.comparison.hidden) {
-        const [original, avif] = row.comparison.querySelectorAll('img');
-        const [originalSize, avifSize] = row.comparison.querySelectorAll('figcaption');
-        original.src = entry.comparison.original_url;
-        avif.src = entry.comparison.avif_url;
-        originalSize.textContent = `元の写真 · ${entry.bytes.toLocaleString()} バイト`;
-        avifSize.textContent = `AVIF · ${entry.comparison.bytes.toLocaleString()} バイト`;
-      }
-      if (showComparison && this.shadowRoot.activeElement === row.compare) {
-        this.get('save').focus();
-      }
-      row.comparison.hidden = !showComparison;
-      queued += Number(entry.status === 'queued');
+      ready += Number(entry.status === 'ready');
       failed += Number(entry.status === 'failed');
     }
-    queue.hidden = !state.uploads.length;
-    this.get('pick').disabled = state.busy;
+    this.get('pick-more').disabled = state.busy;
     const save = this.get('save');
-    if (!(queued || failed || state.busy) && this.shadowRoot.activeElement === save) {
-      this.get('pick').focus();
-    }
-    save.hidden = !(queued || failed || state.busy);
-    save.setAttribute('aria-disabled', String(state.busy));
-    save.textContent = state.busy ? '処理中…' : failed && !queued
-      ? `${failed}件を再試行` : `${queued + failed}件をまとめて変換・保存`;
+    save.hidden = !(ready || failed || state.busy);
+    save.disabled = state.busy;
+    save.textContent = state.busy ? converting ? '変換中…' : 'アップロード中…'
+      : failed && !ready ? `${failed}件を再試行` : `${ready + failed}件をアップロード`;
     const progress = this.get('upload-progress');
     progress.hidden = !state.upload_progress;
     if (state.upload_progress) {
@@ -401,7 +432,7 @@ class PhotoLibrary extends HTMLElement {
         tile.scrollIntoView({ block: 'nearest' });
         tile.focus({ preventScroll: true });
       } else {
-        this.get('density').querySelector('[aria-pressed=true]')?.focus();
+        this.get('pick').focus();
       }
       return;
     }

@@ -10,8 +10,8 @@ const MAX_FILES: usize = 50;
 
 #[wasm_bindgen]
 extern "C" {
-    #[wasm_bindgen(catch, js_name = remioComparePhoto)]
-    async fn compare_photo(file: Blob) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(catch, js_name = remioPreparePhoto)]
+    async fn prepare_photo(file: Blob) -> Result<JsValue, JsValue>;
 
     #[wasm_bindgen(catch, js_name = remioSavePhoto)]
     async fn save_photo(
@@ -34,7 +34,7 @@ pub struct Entry {
     bytes: u64,
     status: &'static str,
     notice: String,
-    comparison: Option<Comparison>,
+    preview: Option<Preview>,
 }
 
 #[derive(Deserialize)]
@@ -44,16 +44,14 @@ struct SavedPhoto {
 }
 
 #[derive(Clone, Deserialize, Serialize)]
-struct Comparison {
-    original_url: String,
-    avif_url: String,
+struct Preview {
+    preview_url: String,
     bytes: u64,
 }
 
-impl Comparison {
+impl Preview {
     fn revoke(self) {
-        let _ = Url::revoke_object_url(&self.original_url);
-        let _ = Url::revoke_object_url(&self.avif_url);
+        let _ = Url::revoke_object_url(&self.preview_url);
     }
 }
 
@@ -69,6 +67,7 @@ pub struct Upload {
     pub busy: RwSignal<bool>,
     pub notice: RwSignal<String>,
     pub progress: RwSignal<Option<BatchProgress>>,
+    pub selection: RwSignal<u32>,
 }
 
 impl Upload {
@@ -78,6 +77,7 @@ impl Upload {
             busy: signal(false),
             notice: signal(String::new()),
             progress: signal(None),
+            selection: signal(0),
         }
     }
 
@@ -88,7 +88,15 @@ impl Upload {
         }
         let mut overflow = files.len() > MAX_FILES;
         let mut entries = self.entries.get_untracked();
-        entries.retain(|entry| entry.status != "saved");
+        entries.retain_mut(|entry| {
+            if entry.status != "saved" {
+                return true;
+            }
+            if let Some(preview) = entry.preview.take() {
+                preview.revoke();
+            }
+            false
+        });
         let Ok(crypto) = web_sys::window().unwrap().crypto() else {
             self.notice
                 .set("このブラウザでは保存を開始できませんでした。".into());
@@ -108,7 +116,7 @@ impl Upload {
                 bytes,
                 status: "queued",
                 notice: String::new(),
-                comparison: None,
+                preview: None,
             };
             match validate(&file, &entry) {
                 Ok(blob) => {
@@ -127,6 +135,9 @@ impl Upload {
             String::new()
         });
         self.entries.set(entries);
+        self.selection
+            .update(|selection| *selection = selection.wrapping_add(1));
+        self.prepare();
     }
 
     pub fn remove(self, id: &str) {
@@ -136,55 +147,74 @@ impl Upload {
         FILES.with_borrow_mut(|files| files.remove(id));
         self.entries.update(|entries| {
             if let Some(index) = entries.iter().position(|entry| entry.id == id) {
-                if let Some(comparison) = entries.remove(index).comparison {
-                    comparison.revoke();
+                if let Some(preview) = entries.remove(index).preview {
+                    preview.revoke();
                 }
             }
         });
         self.notice.set(String::new());
     }
 
-    pub fn compare(self, id: String) {
-        if self.busy.get_untracked()
-            || !self.entries.with(|entries| {
-                entries.iter().any(|entry| {
-                    entry.id == id && entry.status == "queued" && entry.comparison.is_none()
+    fn prepare(self) {
+        let files = self.entries.with(|entries| {
+            entries
+                .iter()
+                .filter(|entry| entry.status == "queued")
+                .filter_map(|entry| {
+                    FILES
+                        .with_borrow(|files| files.get(&entry.id).cloned())
+                        .map(|file| (entry.id.clone(), file))
                 })
-            })
-        {
+                .collect::<Vec<_>>()
+        });
+        if files.is_empty() {
             return;
         }
-        let Some(file) = FILES.with_borrow(|files| files.get(&id).cloned()) else {
-            return;
-        };
         let Some(dispatcher) = whisker::runtime_dispatcher() else {
             return;
         };
+        let total = files.len();
         self.busy.set(true);
-        self.notice.set("端末で可逆 AVIF を作成中…".into());
+        self.progress.set(Some(BatchProgress {
+            completed: 0,
+            total,
+        }));
         spawn_local(async move {
-            let result = compare_photo(file)
-                .await
-                .map_err(|error| message(error, "AVIF を作成できませんでした。"))
-                .and_then(|json| {
-                    serde_json::from_str::<Comparison>(&json.as_string().unwrap_or_default())
-                        .map_err(|_| "比較を表示できませんでした。".into())
+            for (index, (id, file)) in files.into_iter().enumerate() {
+                let preparing = id.clone();
+                dispatcher.post(move || self.update(&preparing, "preparing", "変換中…".into()));
+                let result = prepare_photo(file)
+                    .await
+                    .map_err(|error| message(error, "AVIF を作成できませんでした。"))
+                    .and_then(|json| {
+                        serde_json::from_str::<Preview>(&json.as_string().unwrap_or_default())
+                            .map_err(|_| "変換結果を確認できませんでした。".into())
+                    });
+                dispatcher.post(move || {
+                    match result {
+                        Ok(preview) => self.entries.update(|entries| {
+                            if let Some(entry) = entries.iter_mut().find(|entry| entry.id == id) {
+                                entry.status = "ready";
+                                entry.notice.clear();
+                                entry.preview = Some(preview);
+                            } else {
+                                preview.revoke();
+                            }
+                        }),
+                        Err(reason) => {
+                            FILES.with_borrow_mut(|files| files.remove(&id));
+                            self.update(&id, "conversion-failed", reason);
+                        }
+                    }
+                    self.progress.set(Some(BatchProgress {
+                        completed: index + 1,
+                        total,
+                    }));
                 });
+            }
             dispatcher.post(move || {
                 self.busy.set(false);
-                match result {
-                    Ok(comparison) => {
-                        self.notice.set(String::new());
-                        self.entries.update(|entries| {
-                            if let Some(entry) = entries.iter_mut().find(|entry| entry.id == id) {
-                                entry.comparison = Some(comparison);
-                            } else {
-                                comparison.revoke();
-                            }
-                        });
-                    }
-                    Err(error) => self.notice.set(error),
-                }
+                self.progress.set(None);
             });
         });
     }
@@ -196,7 +226,7 @@ impl Upload {
         let entries = self.entries.with(|entries| {
             entries
                 .iter()
-                .filter(|e| matches!(e.status, "queued" | "failed"))
+                .filter(|e| matches!(e.status, "ready" | "failed"))
                 .cloned()
                 .collect::<Vec<_>>()
         });
@@ -207,6 +237,7 @@ impl Upload {
             return;
         };
         self.busy.set(true);
+        self.notice.set(String::new());
         let total = entries.len();
         self.progress.set(Some(BatchProgress {
             completed: 0,
@@ -219,8 +250,7 @@ impl Upload {
             for (index, entry) in entries.into_iter().enumerate() {
                 let id = entry.id.clone();
                 dispatcher.post(move || {
-                    self.notice.set(format!("変換中 {}/{}", index + 1, total));
-                    self.update(&id, "preparing", "変換中…".into());
+                    self.update(&id, "saving", "アップロード中…".into());
                 });
                 let file = FILES.with_borrow(|files| files.get(&entry.id).cloned());
                 let result = match file {
@@ -302,11 +332,6 @@ impl Upload {
             if let Some(entry) = entries.iter_mut().find(|entry| entry.id == id) {
                 entry.status = status;
                 entry.notice = notice;
-                if status == "saved" {
-                    if let Some(comparison) = entry.comparison.take() {
-                        comparison.revoke();
-                    }
-                }
             }
         });
     }

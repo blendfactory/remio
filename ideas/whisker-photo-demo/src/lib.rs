@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
 use web_sys::{Event, HtmlInputElement};
-use whisker::css::{AlignItems, FlexDirection, FontWeight, JustifyContent};
+use whisker::css::FlexDirection;
 use whisker::prelude::*;
 use whisker_web::{
     ModuleDefinition, WebNativeEvent, WebViewDefinition, WhiskerModule, WhiskerValue,
@@ -112,6 +112,7 @@ struct State {
     busy: bool,
     upload_notice: String,
     upload_progress: Option<upload::BatchProgress>,
+    upload_selection: u32,
 }
 
 #[whisker::main]
@@ -159,21 +160,14 @@ pub fn app() -> Element {
             busy: upload.busy.get(),
             upload_notice: upload.notice.get(),
             upload_progress: upload.progress.get(),
+            upload_selection: upload.selection.get(),
         })
         .expect("photo library state is serializable")
     });
 
     render! {
         View(style: Css::new().display_flex().flex_direction(FlexDirection::Column)
-            .width(percent(100)).height(percent(100)).background_color(Color::hex(0xf5f2ea))) {
-            View(style: Css::new().display_flex().flex_direction(FlexDirection::Row)
-                .height(px(60)).flex_shrink(0.0).align_items(AlignItems::Center)
-                .justify_content(JustifyContent::SpaceBetween).padding_left(px(20)).padding_right(px(20))
-                .border_bottom_width(px(1)).border_bottom_color(Color::hex(0xdcded4))) {
-                Text(value: "Remio", style: Css::new().color(Color::hex(0x212b23))
-                    .font_size(px(25)).font_weight(FontWeight::Numeric(800)))
-                Text(value: "写真ライブラリ", style: Css::new().color(Color::hex(0x5c655b)).font_size(px(13)))
-            }
+            .width(percent(100)).height(percent(100)).background_color(Color::hex(0xf8f8f5))) {
             NativeLibrary(
                 state: state,
                 style: Css::new().width(percent(100)).flex_grow(1.0).flex_basis(px(0)).min_height(px(0)),
@@ -194,7 +188,6 @@ pub fn app() -> Element {
                         }
                         "remove" => upload.remove(&value),
                         "save" => upload.save(library),
-                        "compare" => upload.compare(value),
                         _ => {}
                     }
                 },

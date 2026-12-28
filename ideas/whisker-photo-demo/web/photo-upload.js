@@ -77,13 +77,12 @@ function draft(file) {
   return avifDrafts.get(file);
 }
 
-window.remioComparePhoto = async file => {
+window.remioPreparePhoto = async file => {
   const { blob, reason } = await draft(file);
   if (blob?.type !== 'image/avif') throw new Error(reason || '可逆 AVIF を作成できませんでした。');
   return JSON.stringify({
-    original_url: URL.createObjectURL(file),
-    avif_url: URL.createObjectURL(blob),
     bytes: blob.size,
+    preview_url: URL.createObjectURL(blob),
   });
 };
 

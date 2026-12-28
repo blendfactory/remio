@@ -65,6 +65,7 @@ test('client saves only lossless AVIF, keeps Exif across retry, and skips unsupp
     terminate() { return this.thread.terminate(); }
   };
   const requests = [];
+  const fetchHttp = globalThis.fetch;
   globalThis.fetch = async (path, { method, headers, body }) => {
     requests.push({ path, method, headers, bytes: Buffer.from(await body.arrayBuffer()) });
     return new Response(null, { status: requests.length === 1 ? 503 : 204 });
@@ -73,6 +74,11 @@ test('client saves only lossless AVIF, keeps Exif across retry, and skips unsupp
   const jpegWithXmp = insertBeforeScan(paddedJpeg, segment(0xe1,
     Buffer.from('http://ns.adobe.com/xap/1.0/\0<x:xmpmeta><dc:description>Photo</dc:description></x:xmpmeta>')));
   const withMetadata = new Blob([jpegWithXmp], { type: 'image/jpeg' });
+  const preview = JSON.parse(await window.remioPreparePhoto(withMetadata));
+  assert.equal(requests.length, 0);
+  assert.ok(preview.bytes < withMetadata.size);
+  assert.equal((await fetchHttp(preview.preview_url)).headers.get('content-type'), 'image/avif');
+  URL.revokeObjectURL(preview.preview_url);
   const uploadPhases = [];
   const onUploading = () => uploadPhases.push(requests.length);
   await assert.rejects(window.remioSavePhoto('first', 'fixture.jpg', withMetadata, onUploading));

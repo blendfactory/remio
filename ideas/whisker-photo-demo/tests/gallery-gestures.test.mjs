@@ -7,10 +7,13 @@ globalThis.customElements = { define() {} };
 const { pinchColumns } = await import('../web/photo-library.js');
 const { photoZoom, swipeAction } = await import('../web/photo-gestures.js');
 
-test('pinch changes one density step and stops at the endpoints', () => {
-  assert.deepEqual([1, 3, 5, 15].map(columns => pinchColumns(columns, .6)), [3, 5, 15, 15]);
-  assert.deepEqual([1, 3, 5, 15].map(columns => pinchColumns(columns, 1.5)), [1, 1, 3, 5]);
-  assert.equal(pinchColumns(5, 1.05), undefined);
+test('pinch settles to the density closest to the final scale', () => {
+  assert.equal(pinchColumns(3, .6), 5);
+  assert.equal(pinchColumns(3, .2), 15);
+  assert.equal(pinchColumns(15, 5), 3);
+  assert.equal(pinchColumns(15, .5), 15);
+  assert.equal(pinchColumns(1, 2), 1);
+  assert.equal(pinchColumns(5, 1.05), 5);
 });
 
 test('clear horizontal and downward swipes navigate or close the detail', () => {

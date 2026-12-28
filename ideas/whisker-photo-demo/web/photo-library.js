@@ -6,8 +6,10 @@ const raw = 'image/x-adobe-dng';
 const kilobytes = new Intl.NumberFormat('ja', { style: 'unit', unit: 'kilobyte', maximumFractionDigits: 0 });
 
 export function pinchColumns(columns, ratio) {
-  if (ratio > .78 && ratio < 1.28) return;
-  return steps[steps.indexOf(columns) + (ratio < 1 ? 1 : -1)] ?? columns;
+  if (Math.abs(Math.log(ratio)) < .12) return columns;
+  const target = columns / ratio;
+  return steps.reduce((nearest, step) =>
+    Math.abs(Math.log(step / target)) < Math.abs(Math.log(nearest / target)) ? step : nearest, columns);
 }
 
 function snapshot(source, maxSize) {
@@ -257,7 +259,7 @@ class PhotoLibrary extends HTMLElement {
     queueMicrotask(() => {
       this.autoLoadingScheduled = false;
       const state = this.state;
-      if (!this.nearEnd || !state?.page.more || state.selected != null || state.loading || state.failed) return;
+      if (this.gridPinching || !this.nearEnd || !state?.page.more || state.selected != null || state.loading || state.failed) return;
       const count = state.page.photos.length;
       if (count === this.autoRequested) return;
       this.autoRequested = count;
@@ -268,14 +270,35 @@ class PhotoLibrary extends HTMLElement {
   setColumns(columns) {
     if (this.columns === columns) return;
     this.columns = columns;
-    // Keep the photo under the pinch midpoint in view as the grid reflows.
-    const anchor = this.pinchAnchor;
-    const top = anchor?.getBoundingClientRect().top;
     this.grid.style.setProperty('--columns', columns);
     this.grid.toggleAttribute('data-dense', columns === 15);
     [...this.get('density').children].forEach((button, i) => button.setAttribute('aria-pressed', String(steps[i] === columns)));
-    if (anchor?.isConnected) this.scrollTop += anchor.getBoundingClientRect().top - top;
-    this.pinchAnchor = null;
+  }
+
+  settleGrid({ anchor, fraction, center, columns }) {
+    const viewport = this.getBoundingClientRect();
+    const visible = [...this.tiles.values()].flatMap(tile => {
+      const bounds = tile.getBoundingClientRect();
+      return bounds.bottom > viewport.top && bounds.top < viewport.bottom &&
+        bounds.right > viewport.left && bounds.left < viewport.right ? [[tile, bounds]] : [];
+    });
+    this.grid.style.transform = '';
+    this.grid.style.transformOrigin = '';
+    this.setColumns(columns);
+    if (anchor?.isConnected) {
+      const bounds = anchor.getBoundingClientRect();
+      this.scrollTop += bounds.top + bounds.height * fraction - center.y;
+    }
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    this.gridAnimations = visible.map(([tile, before]) => {
+      const after = tile.getBoundingClientRect();
+      if (!after.width) return;
+      const ratio = before.width / after.width;
+      return tile.animate([
+        { transform: `translate(${before.left - after.left}px, ${before.top - after.top}px) scale(${ratio})` },
+        { transform: 'none' },
+      ], { duration: 220, easing: 'cubic-bezier(.2,.7,.25,1)' });
+    }).filter(Boolean);
   }
 
   openSheet() {
@@ -529,33 +552,50 @@ class PhotoLibrary extends HTMLElement {
   }
 
   installGridPinch() {
-    let initial = 0;
-    let pinched = false;
+    let pinch;
+    const midpoint = touches => {
+      const [a, b] = [touches[0], touches[1]];
+      return { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 };
+    };
     this.grid.addEventListener('touchstart', event => {
-      if (event.touches.length !== 2) { initial = 0; return; }
-      initial = distance(event.touches);
-      pinched = false;
+      if (event.touches.length !== 2 || pinch) return;
+      this.gridAnimations?.forEach(animation => animation.cancel());
+      const center = midpoint(event.touches);
+      const anchor = this.shadowRoot.elementFromPoint?.(center.x, center.y)?.closest('.tile') ??
+        event.touches[0].target.closest('.tile');
+      const tile = anchor?.getBoundingClientRect();
+      const grid = this.grid.getBoundingClientRect();
+      pinch = {
+        initial: Math.max(1, distance(event.touches)),
+        start: center, center, ratio: 1, columns: this.columns, anchor,
+        fraction: tile?.height ? Math.max(0, Math.min(1, (center.y - tile.top) / tile.height)) : .5,
+      };
+      this.gridPinching = true;
+      this.grid.style.transformOrigin = `${center.x - grid.left}px ${center.y - grid.top}px`;
     }, { passive: true });
     this.grid.addEventListener('touchmove', event => {
-      if (event.touches.length !== 2 || !initial) return;
+      if (!pinch || event.touches.length !== 2) return;
       if (event.cancelable) event.preventDefault();
-      if (pinched) return;
-      const ratio = distance(event.touches) / initial;
-      const columns = pinchColumns(this.columns, ratio);
-      if (columns === undefined) return;
-      pinched = true;
-      this.ignoreClicksUntil = performance.now() + 400;
-      if (columns === this.columns) return;
-      const [a, b] = event.touches;
-      this.pinchAnchor = this.shadowRoot.elementFromPoint?.((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2)?.closest('.tile') ?? a.target.closest?.('.tile');
-      this.action('columns', String(columns));
+      pinch.center = midpoint(event.touches);
+      pinch.ratio = distance(event.touches) / pinch.initial;
+      const scale = Math.max(pinch.columns / 15, Math.min(pinch.columns, pinch.ratio));
+      const x = pinch.center.x - pinch.start.x;
+      const y = pinch.center.y - pinch.start.y;
+      this.grid.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
     }, { passive: false });
-    for (const type of ['touchend', 'touchcancel']) {
-      this.grid.addEventListener(type, () => {
-        if (pinched) this.ignoreClicksUntil = performance.now() + 400;
-        initial = 0;
-      }, { passive: true });
-    }
+    const finish = event => {
+      if (!pinch || (event.type !== 'touchcancel' && event.touches.length >= 2)) return;
+      const columns = event.type === 'touchcancel' ? pinch.columns : pinchColumns(pinch.columns, pinch.ratio);
+      this.ignoreClicksUntil = performance.now() + 350;
+      if (this.grid.style.transform) this.settleGrid({ ...pinch, columns });
+      else this.grid.style.transformOrigin = '';
+      if (columns !== pinch.columns) this.action('columns', String(columns));
+      pinch = null;
+      this.gridPinching = false;
+      this.loadNearEnd();
+    };
+    this.grid.addEventListener('touchend', finish, { passive: true });
+    this.grid.addEventListener('touchcancel', finish, { passive: true });
   }
 }
 

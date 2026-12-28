@@ -69,7 +69,9 @@ test('client defaults to smaller lossless AVIF, keeps Exif across conversion and
     return new Response(null, { status: requests.length === 1 ? 503 : 204 });
   };
   await import('../web/photo-upload.js');
-  const withMetadata = new Blob([paddedJpeg], { type: 'image/jpeg' });
+  const jpegWithXmp = insertBeforeScan(paddedJpeg, segment(0xe1,
+    Buffer.from('http://ns.adobe.com/xap/1.0/\0<x:xmpmeta><dc:description>Photo</dc:description></x:xmpmeta>')));
+  const withMetadata = new Blob([jpegWithXmp], { type: 'image/jpeg' });
   const uploadPhases = [];
   const onUploading = () => uploadPhases.push(requests.length);
   await assert.rejects(window.remioSavePhoto('first', 'fixture.jpg', withMetadata, false, onUploading));
@@ -93,7 +95,7 @@ test('client defaults to smaller lossless AVIF, keeps Exif across conversion and
   await window.remioSavePhoto('third', 'original.jpg', withMetadata, true);
   assert.equal(requests[3].headers['X-Remio-Storage-Mode'], 'original');
   assert.deepEqual(JSON.parse(decodeURIComponent(requests[3].headers['X-Remio-Exif'])), exif);
-  assert.deepEqual(requests[3].bytes, paddedJpeg);
+  assert.deepEqual(requests[3].bytes, jpegWithXmp);
   // A synthetic HEIC with a padding box exercises HEIC's actual Rust decoder
   // and guarantees room for an AVIF without relying on a particular ratio.
   const heic = spawnSync('magick', ['jpeg:-', '-strip', 'heic:-'], { input: jpeg });

@@ -55,6 +55,13 @@ test('reads original TIFF in either byte order and ignores GPS and broken pointe
   assert.deepEqual(readExif(Buffer.alloc(256 * 1024 + 1)), {});
 });
 
+test('JPEG with a potential auxiliary image in XMP is rejected', () => {
+  for (const marker of ['hdrgm:Version', 'GDepth:Data', 'xmpNote:HasExtendedXMP']) {
+    const xmp = segment(0xe1, Buffer.from(`http://ns.adobe.com/xap/1.0/\0<rdf:Description ${marker}="1" />`));
+    assert.throws(() => rasterInput(insertBeforeScan(jpeg, xmp), 'image/jpeg'), /Unsupported raster/);
+  }
+});
+
 test('YUV WebAssembly outputs a verified AVIF containing both native planes and gain metadata', async () => {
   const { encodeYuvAvif } = await import('../web/yuv-avif.js');
   const wasm = await readFile(new URL('../web/pkg/avif/yuv-avif.wasm', import.meta.url));

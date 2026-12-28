@@ -21,6 +21,19 @@ function* jpegHeaders(bytes) {
 }
 
 const isoGainMap = 'urn:iso:std:iso:ts:21496:-1\0';
+const xmpHeader = 'http://ns.adobe.com/xap/1.0/\0';
+
+function isOrdinaryJpegXmp(bytes, payload, end) {
+  if (payload + xmpHeader.length >= end || !ascii(bytes, payload, xmpHeader)) return false;
+  try {
+    const xmp = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(payload + xmpHeader.length, end));
+    // HDR/depth data and extended XMP may describe additional images. Reject
+    // those files unless the auxiliary image can be preserved.
+    return !/hdr|gain[\s_-]*map|depth|disparity|auxiliary|motionphoto|microvideo|hasextendedxmp|&#|<!entity/i.test(xmp);
+  } catch {
+    return false;
+  }
+}
 
 export function jpegGainMap(bytes) {
   const app2 = [...jpegHeaders(bytes)].filter(segment => segment.marker === 0xe2);
@@ -81,6 +94,8 @@ export function rasterInput(bytes, mime, hasGainMap = false) {
       } else if (marker === 0xe2 && hasGainMap &&
           (ascii(bytes, payload, 'MPF\0') || ascii(bytes, payload, isoGainMap))) {
         excluded.push({ start, end });
+      } else if (marker === 0xe1 && isOrdinaryJpegXmp(bytes, payload, end)) {
+        // Keep XMP in the decoder input just like Exif. It is not an AVIF color profile.
       } else if (marker === 0xe2 || marker === 0xeb || marker === 0xe1 && !ascii(bytes, payload, 'Exif\0\0')) {
         break;
       }

@@ -54,11 +54,10 @@ class PhotoLibrary extends HTMLElement {
           <div class="toolbar">
             <button id="pick" class="primary" type="button">写真を選ぶ</button>
             <button id="save" type="button" hidden>まとめて変換・保存</button>
-            <button id="choose-pending" type="button" hidden>選択待ちを原本にする</button>
           </div>
           <p id="iphone-import" hidden>iPhone で HEIC のまま取り込むには、写真を「現在のフォーマット」「フルサイズ」で「ファイル」に保存し、ここで「ファイルを選択」を開いてください。写真ライブラリから直接選ぶ場合も、iPhone のオプションで同じ設定を選べます。</p>
           <p>写真ファイルには撮影場所などが残る場合があります。位置情報はデータベースに抽出しません。</p>
-          <p>写真は長辺 1,024 px まで縮小し、小さくできる場合は可逆 AVIF で保存します。元の解像度で残すには「原本を保存」を選んでください。</p>
+          <p>写真は縦横比を保って長辺 1,024 px まで縮小し、可逆 AVIF で保存します。変換できない写真は保存されません。</p>
           <progress id="upload-progress" aria-label="写真の一括保存の進捗" hidden></progress>
           <ul class="queue" aria-label="選択した写真" hidden></ul>
           <p id="upload-notice" class="status" role="status"></p>
@@ -131,10 +130,6 @@ class PhotoLibrary extends HTMLElement {
     this.get('iphone-import').hidden = !/iPhone|iPad|iPod/.test(navigator.userAgent) &&
       !(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     this.get('save').onclick = () => this.action('save');
-    this.get('choose-pending').onclick = () => {
-      this.focusSave = true;
-      this.action('choose-pending-originals');
-    };
     this.get('zoom').onclick = () => this.gestures.toggleZoom();
     const more = this.get('more');
     more.onclick = () => this.action(this.state.failed ? 'retry' : 'more');
@@ -239,7 +234,6 @@ class PhotoLibrary extends HTMLElement {
     }
     let queued = 0;
     let failed = 0;
-    let pending = 0;
     for (const entry of state.uploads) {
       let row = this.queueRows.get(entry.id);
       if (!row) {
@@ -252,7 +246,6 @@ class PhotoLibrary extends HTMLElement {
               <button class="remove" type="button">取り除く</button>
             </div>
             <p class="entry-notice"></p>
-            <label class="original-choice" hidden><input type="checkbox"> 原本を保存</label>
             <div class="comparison" hidden>
               <div class="samples">
                 <figure><img alt="元の写真"><figcaption></figcaption></figure>
@@ -265,25 +258,23 @@ class PhotoLibrary extends HTMLElement {
         const compare = li.querySelector('.compare');
         const remove = li.querySelector('.remove');
         const comparison = li.querySelector('.comparison');
-        const choose = li.querySelector('.original-choice input');
         title.textContent = entry.title;
         remove.setAttribute('aria-label', `${entry.title}を取り除く`);
         compare.setAttribute('aria-label', `${entry.title}を可逆 AVIF と比較`);
         compare.onclick = () => this.action('compare', entry.id);
-        choose.onchange = () => this.action('choose-original', entry.id);
         remove.onclick = () => {
           this.action('remove', entry.id);
           this.get('pick').focus();
         };
         queue.append(li);
-        row = { li, notice, remove, compare, comparison, choose };
+        row = { li, notice, remove, compare, comparison };
         this.queueRows.set(entry.id, row);
       }
       row.notice.dataset.status = entry.status;
       row.notice.textContent = entry.notice || `${(entry.bytes / 1024 / 1024).toFixed(2)} MiB`;
       row.remove.disabled = state.busy;
       const showComparison = Boolean(entry.comparison);
-      row.compare.hidden = !entry.can_compare || showComparison || entry.status !== 'queued';
+      row.compare.hidden = showComparison || entry.status !== 'queued';
       row.compare.setAttribute('aria-disabled', String(state.busy));
       if (showComparison && row.comparison.hidden) {
         const [original, avif] = row.comparison.querySelectorAll('img');
@@ -297,28 +288,16 @@ class PhotoLibrary extends HTMLElement {
         this.get('save').focus();
       }
       row.comparison.hidden = !showComparison;
-      row.choose.closest('label').hidden = !entry.can_compare || entry.status === 'saved';
-      row.choose.checked = entry.use_original;
-      row.choose.disabled = state.busy || !['queued', 'needs-original'].includes(entry.status);
       queued += Number(entry.status === 'queued');
       failed += Number(entry.status === 'failed');
-      pending += Number(entry.status === 'needs-original');
     }
     queue.hidden = !state.uploads.length;
     this.get('pick').disabled = state.busy;
-    const choosePending = this.get('choose-pending');
-    choosePending.hidden = !pending;
-    choosePending.disabled = state.busy;
-    choosePending.textContent = `選択待ちの${pending}件を原本にする`;
     const save = this.get('save');
     if (!(queued || failed || state.busy) && this.shadowRoot.activeElement === save) {
-      this.get(pending ? 'choose-pending' : 'pick').focus();
+      this.get('pick').focus();
     }
     save.hidden = !(queued || failed || state.busy);
-    if (this.focusSave && !save.hidden) {
-      this.focusSave = false;
-      save.focus();
-    }
     save.setAttribute('aria-disabled', String(state.busy));
     save.textContent = state.busy ? '処理中…' : failed && !queued
       ? `${failed}件を再試行` : `${queued + failed}件をまとめて変換・保存`;

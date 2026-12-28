@@ -90,14 +90,13 @@ async function readHeif(bytes) {
   }
 }
 
-async function makeAvif(file, bytes) {
+async function makeAvif(file, bytes, setPhase) {
   if (isHeif(file.type)) {
     try {
       const planes = (await heif()).decode_heif_yuv(bytes);
       if (planes.length) {
         const { encodeYuvAvif } = await import('./yuv-avif.js');
-        const encoded = await encodeYuvAvif(planes);
-        if (encoded.byteLength < file.size) return encoded;
+        return await encodeYuvAvif(planes);
       }
     } catch {
       // Unsupported layouts and unavailable YUV codecs still use the existing path.
@@ -106,13 +105,16 @@ async function makeAvif(file, bytes) {
 
   const image = isHeif(file.type) ? await readHeif(bytes)
     : file.type === 'image/jpeg' ? await readJpeg(file, bytes) : await readRaster(file, bytes);
+  setPhase('codec');
   const { openAvifCodec, withAvifColor, withAvifAuxiliary } = await import('./lossless-avif.js');
   const codec = await openAvifCodec();
+  setPhase('encode');
   let output = codec.encode(image);
   if (image.color) output = withAvifColor(output, image.color);
   const gain = image.gain && { ...image.gain, encoded: codec.encode(image.gain) };
   let depth;
   if (image.depth) {
+    setPhase('depth');
     const { encodeYuvAvif } = await import('./yuv-avif.js');
     depth = { ...image.depth, encoded: await encodeYuvAvif(image.depth.packet, true) };
   }
@@ -120,29 +122,39 @@ async function makeAvif(file, bytes) {
   return output;
 }
 
-self.onmessage = async ({ data: { file, allowAvif } }) => {
+self.onmessage = async ({ data: { file } }) => {
   let exif = {};
-  let blob = file;
+  let blob;
   let reason = '';
-  try {
-    const source = file.type === 'image/x-adobe-dng' ? file.slice(0, 256 * 1024) : file;
-    const bytes = new Uint8Array(await source.arrayBuffer());
-    let tiff = extractTiff(bytes, file.type);
-    if (/^image\/(heic|heif|avif)(-sequence)?$/.test(file.type)) {
-      tiff = (await heif()).container_exif(bytes);
-    }
-    exif = readExif(tiff);
-    self.postMessage({ exif });
-    if (allowAvif && canConvert(file.type)) {
-      const output = await makeAvif(file, bytes);
-      if (output.byteLength < file.size) {
-        blob = new Blob([output], { type: 'image/avif' });
-      } else {
-        reason = 'AVIF が原本より小さくなりませんでした。原本を保存するか選んでください。';
-      }
-    }
-  } catch {
-    if (allowAvif && canConvert(file.type)) reason = '可逆 AVIF を作成できませんでした。原本を保存するか選んでください。';
+  let phase = 'read';
+  let interrupted = false;
+  if (!canConvert(file.type)) {
+    self.postMessage({ done: true, reason: 'この形式の可逆 AVIF 変換には対応していません。' });
+    return;
   }
-  self.postMessage({ blob, exif, reason });
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    try {
+      const tiff = isHeif(file.type)
+        ? (await heif()).container_exif(bytes) : extractTiff(bytes, file.type);
+      exif = readExif(tiff);
+    } catch {
+      // An unreadable metadata block does not make the image unreadable.
+    }
+    self.postMessage({ exif });
+    phase = 'decode';
+    const output = await makeAvif(file, bytes, next => { phase = next; });
+    blob = new Blob([output], { type: 'image/avif' });
+  } catch (error) {
+    reason = {
+      read: '選択したファイルを読み込めませんでした。',
+      decode: error === 'heif-depth' ? 'この写真の深度マップの形式や向きに対応していません。'
+        : `${file.type} の画素・色・補助画像を変換用に読み込めませんでした。`,
+      codec: 'AVIF の変換エンジンを読み込めませんでした。',
+      encode: 'AVIF の生成または画素の照合に失敗しました。',
+      depth: '深度マップ付き AVIF の生成または画素の照合に失敗しました。',
+    }[phase];
+    interrupted = phase === 'codec';
+  }
+  self.postMessage({ done: true, blob, exif, reason, interrupted });
 };

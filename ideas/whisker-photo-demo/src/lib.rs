@@ -195,8 +195,6 @@ pub fn app() -> Element {
                         "remove" => upload.remove(&value),
                         "save" => upload.save(library),
                         "compare" => upload.compare(value),
-                        "choose-original" => upload.choose_original(&value),
-                        "choose-pending-originals" => upload.choose_pending_originals(),
                         _ => {}
                     }
                 },

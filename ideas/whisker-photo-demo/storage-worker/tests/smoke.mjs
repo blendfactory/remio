@@ -53,8 +53,8 @@ async function request(path, token, expected, options = {}, label) {
   return { bytes, status: response.status, headers: response.headers, json: () => JSON.parse(bytes.toString()) };
 }
 
-function upload(id, token, expected, { bytes = original, mime = 'image/jpeg',
-  mode = 'original', title = '雪の山脈.jpg', timing, metadata,
+function upload(id, token, expected, { bytes = avif, mime = 'image/avif',
+  mode = 'avif-only', title = '雪の山脈.jpg', timing, metadata,
   sha256 = createHash('sha256').update(bytes).digest('hex'),
 } = {}) {
   return request(`${api}/${id}`, token, expected, {
@@ -86,25 +86,27 @@ async function verify(owner) {
   await request('/photos/photo-29.jpg', null, 404);
   await request(`${api}/00000000-0000-4000-8000-000000000099`, owner, 404);
 
-  const originalId = randomUUID();
+  const photoId = randomUUID();
   const avifId = randomUUID();
-  await upload(originalId, owner, 204, { timing: 'original-put', metadata: exif });
-  await upload(originalId, owner, 204, { metadata: { iso: exif.iso, ...exif } });
-  await upload(originalId, owner, 409);
-  await upload(originalId, owner, 409, { metadata: { ...exif, iso: 640 } });
+  await upload(photoId, owner, 204, { timing: 'first-avif-put', metadata: exif });
+  await upload(photoId, owner, 204, { metadata: { iso: exif.iso, ...exif } });
+  await upload(photoId, owner, 409);
+  await upload(photoId, owner, 409, { metadata: { ...exif, iso: 640 } });
   await upload(randomUUID(), owner, 400, { metadata: { ...exif, gps: [12, 34] } });
   await upload(randomUUID(), owner, 400, { metadata: { model: 'X'.repeat(600) } });
-  await upload(originalId, member, 409, { metadata: exif });
-  await upload(originalId, owner, 409, { title: '別名.jpg', metadata: exif });
+  await upload(photoId, member, 409, { metadata: exif });
+  await upload(photoId, owner, 409, { title: '別名.jpg', metadata: exif });
   await upload(avifId, member, 204, {
     bytes: avif, mime: 'image/avif', mode: 'avif-only', title: 'AVIF の山.jpg', timing: 'avif-put', metadata: exif,
   });
-  await upload(randomUUID(), owner, 415, { mode: 'avif-only' });
+  await upload(randomUUID(), owner, 415, { bytes: original, mime: 'image/jpeg', mode: 'original' });
+  await upload(randomUUID(), owner, 415, { mode: 'original' });
+  await upload(randomUUID(), owner, 415, { bytes: original, mime: 'image/jpeg' });
   await upload(randomUUID(), owner, 415, { bytes: Buffer.from('not an image') });
   const interrupted = randomUUID();
-  const corrupted = Buffer.from(original);
+  const corrupted = Buffer.from(avif);
   corrupted[corrupted.length - 1] ^= 1;
-  const sha256 = createHash('sha256').update(original).digest('hex');
+  const sha256 = createHash('sha256').update(avif).digest('hex');
   await upload(interrupted, owner, 500, { bytes: corrupted, sha256, title: '再試行.jpg' });
   await request(`${api}/${interrupted}`, owner, 404);
   await Promise.all([
@@ -114,7 +116,7 @@ async function verify(owner) {
   await request(`${api}/${interrupted}`, owner, 200);
 
   for (const [id, actor, mime, expected] of [
-    [originalId, owner, 'image/jpeg', original],
+    [photoId, owner, 'image/avif', avif],
     [avifId, member, 'image/avif', avif],
   ]) {
     const preview = (await request(`${api}/${id}`, actor, 200, {}, 'preview-url')).json();
@@ -122,7 +124,7 @@ async function verify(owner) {
     assert.equal(photo.headers.get('content-type'), mime);
     assert.deepEqual(photo.bytes, expected);
   }
-  const ownerLink = (await request(`${api}/${originalId}`, owner, 200)).json().url;
+  const ownerLink = (await request(`${api}/${photoId}`, owner, 200)).json().url;
   await request(ownerLink, member, 403);
   const download = (await request(`${api}/${avifId}?download=true`, owner, 200)).json().url;
   const attachment = await request(download, owner, 200);
@@ -140,15 +142,15 @@ async function verify(owner) {
   ]) {
     await upload(randomUUID(), actor, denied);
     await request(api, actor, denied);
-    await request(`${api}/${originalId}`, actor, denied);
+    await request(`${api}/${photoId}`, actor, denied);
     await request(ownerLink, actor, denied);
   }
-  const memberLink = (await request(`${api}/${originalId}`, member, 200)).json().url;
-  assert.deepEqual((await request(memberLink, member, 200)).bytes, original);
+  const memberLink = (await request(`${api}/${photoId}`, member, 200)).json().url;
+  assert.deepEqual((await request(memberLink, member, 200)).bytes, avif);
   for (let i = 0; i < 30; i++) {
     const page = await request(`${api}?q=${encodeURIComponent('山')}`, owner, 200, {}, 'list');
     assert.equal(page.json().photos.length, 2);
-    const preview = (await request(`${api}/${originalId}`, owner, 200, {}, 'preview-url')).json();
+    const preview = (await request(`${api}/${photoId}`, owner, 200, {}, 'preview-url')).json();
     await request(preview.url, owner, 200, {}, 'r2-read');
   }
   d1('execute', 'DB', '--command', "UPDATE family_memberships SET status = 'inactive' WHERE user_id = 'test-member'");
@@ -159,21 +161,21 @@ async function verify(owner) {
     upload(randomUUID(), owner, [204, 507]),
   ]);
   assert.deepEqual(simultaneous.map(result => result.status).sort(), [204, 507]);
-  await upload(originalId, owner, 204, { metadata: exif });
+  await upload(photoId, owner, 204, { metadata: exif });
 
   d1('execute', 'DB', '--command', "UPDATE r2_daily_operations SET used = CASE operation WHEN 'read' THEN 9999 ELSE 999 END WHERE day = date('now')");
   await request(ownerLink, owner, 200);
   await request(ownerLink, owner, 429);
-  await upload(originalId, owner, 429, { metadata: exif }); // The last write was reserved, but its fallback HEAD is blocked.
+  await upload(photoId, owner, 429, { metadata: exif }); // The last write was reserved, but its fallback HEAD is blocked.
   d1('execute', 'DB', '--command', "UPDATE r2_daily_operations SET used = 9999 WHERE day = date('now') AND operation = 'read'");
-  await upload(originalId, owner, 429, { metadata: exif });
+  await upload(photoId, owner, 429, { metadata: exif });
   await request(ownerLink, owner, 200);
   const db = spawnSync(wrangler, ['d1', 'execute', 'DB', '--json', '--command',
-    `SELECT id, exif_json FROM photos WHERE id IN ('${originalId}', '${avifId}')`, ...local],
+    `SELECT id, exif_json FROM photos WHERE id IN ('${photoId}', '${avifId}')`, ...local],
   { ...options, encoding: 'utf8' });
   assert.equal(db.status, 0, db.stderr);
   const rows = JSON.parse(db.stdout)[0].results;
-  assert.deepEqual(JSON.parse(rows.find(row => row.id === originalId).exif_json), exif);
+  assert.deepEqual(JSON.parse(rows.find(row => row.id === photoId).exif_json), exif);
   assert.deepEqual(JSON.parse(rows.find(row => row.id === avifId).exif_json), exif);
 
   const prefix = '10000000-0000-4000-8000-0000000000';
@@ -193,7 +195,7 @@ async function verify(owner) {
   assert.equal(page2.more, false);
   await request(`${api}?q=cursor&after=${after}&offset=50`, owner, 400);
   console.log('PASS: Exif D1 persistence, metadata retry binding, GPS rejection, and cursor pagination.');
-  console.log('PASS: JWT, family authorization, private R2, original and AVIF bytes, ticket scope, revocation, and R2 budgets.');
+  console.log('PASS: JWT, family authorization, private R2, AVIF bytes and rejection of original uploads, ticket scope, revocation, and R2 budgets.');
   for (const [name, samples] of Object.entries(timings)) {
     samples.sort((a, b) => a - b);
     console.log(`${name}: ${samples[Math.floor(samples.length / 2)].toFixed(1)} ms median local response time (n=${samples.length})`);
@@ -205,7 +207,7 @@ d1('execute', 'DB', '--file', 'tests/fixtures.sql');
 const server = spawn(wrangler, [
   'dev', ...local, '--ip', '127.0.0.1', '--port', String(port),
   '--var', `ACCESS_ISSUER:${issuer}`, '--var', `ACCESS_AUDIENCE:${audience}`,
-  '--var', `REMIO_STORAGE_LIMIT_BYTES:${original.length * 3 + avif.length}`,
+  '--var', `REMIO_STORAGE_LIMIT_BYTES:${avif.length * 4}`,
   '--var', 'REMIO_FAMILY_ID:test-family', '--var', `PREVIEW_SIGNING_KEY:${randomBytes(32).toString('hex')}`,
   '--var', `REMIO_TEST_JWKS:${JSON.stringify({ keys: [jwk] })}`,
 ], { ...options, stdio: ['ignore', 'pipe', 'pipe'] });

@@ -169,10 +169,8 @@ impl Upload {
     fn parse(headers: &HeaderMap) -> ApiResult<(Self, Vec<u8>)> {
         let value = |name| headers.get(name).and_then(|value| value.to_str().ok());
         let mime = value("content-type").ok_or(StatusCode::UNSUPPORTED_MEDIA_TYPE)?;
-        let mode = value("x-remio-storage-mode")
-            .filter(|mode| matches!(*mode, "original" | "avif-only"))
-            .ok_or(StatusCode::BAD_REQUEST)?;
-        if mode == "avif-only" && mime != "image/avif" {
+        let mode = value("x-remio-storage-mode").ok_or(StatusCode::BAD_REQUEST)?;
+        if mode != "avif-only" || mime != "image/avif" {
             return Err(StatusCode::UNSUPPORTED_MEDIA_TYPE);
         }
         let title = percent_decode_str(value("x-remio-title").ok_or(StatusCode::BAD_REQUEST)?)

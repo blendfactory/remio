@@ -7,6 +7,7 @@ async function api(path, options) {
       403: 'この写真ライブラリにアクセスする権限がありません。',
       404: '保存済みの写真が見つかりません。',
       409: '同じ保存 ID で別の写真が登録されています。',
+      411: 'アップロード時に写真の容量をサーバーへ送信できませんでした。',
       413: '写真が保存できるサイズを超えています。',
       415: '対応する写真ファイルを選択してください。',
       429: '今日の写真操作の上限に達しました。日本時間の午前9時以降に再試行してください。',
@@ -28,14 +29,21 @@ export async function previewPhoto(id, download) {
   return url;
 }
 
-function prepare(file, allowAvif) {
+async function prepare(file) {
+  const result = await runWorker(file);
+  if (!result.interrupted) return result;
+  // A fresh worker can recover from a failed script load or a worker crash.
+  // Keep metadata already extracted by the first worker if the retry stops early.
+  return runWorker(file, result.exif);
+}
+
+function runWorker(file, exif = {}) {
   return new Promise(resolve => {
     let worker;
     let timeout;
-    let exif = {};
-    const fallback = () => ({
-      blob: file, exif,
-      reason: allowAvif ? '変換が完了しませんでした。原本を保存するか選んでください。' : '',
+    const fallback = (interrupted, explanation) => ({
+      exif, interrupted,
+      reason: explanation,
     });
     const finish = data => {
       clearTimeout(timeout);
@@ -44,33 +52,34 @@ function prepare(file, allowAvif) {
     };
     try {
       worker = new Worker(new URL('./avif-worker.js', import.meta.url), { type: 'module' });
-      timeout = setTimeout(() => finish(fallback()), 90_000);
+      timeout = setTimeout(() => finish(fallback(false, '変換が制限時間内に完了しませんでした。')), 90_000);
       worker.onmessage = ({ data }) => {
-        if (data.blob) finish(data);
-        else exif = data.exif;
+        if (data.exif && Object.values(data.exif).some(value => value !== undefined)) exif = data.exif;
+        if (data.done) finish({ ...data, exif });
       };
-      worker.onerror = () => finish(fallback());
-      worker.postMessage({ file, allowAvif });
+      worker.onerror = worker.onmessageerror = () => finish(fallback(true, '変換処理が中断されました。'));
+      worker.postMessage({ file });
     } catch {
-      finish(fallback());
+      finish(fallback(true, '変換処理を開始できませんでした。'));
     }
   });
 }
 
-const prepared = new WeakMap();
 const avifDrafts = new WeakMap();
-const avifInputs = new Set(['image/jpeg', 'image/heic', 'image/heif', 'image/png']);
 
 function draft(file) {
-  if (!avifDrafts.has(file)) avifDrafts.set(file, prepare(file, avifInputs.has(file.type)));
+  if (!avifDrafts.has(file)) {
+    avifDrafts.set(file, prepare(file).then(result => {
+      if (result.interrupted) avifDrafts.delete(file);
+      return result;
+    }));
+  }
   return avifDrafts.get(file);
 }
 
 window.remioComparePhoto = async file => {
   const { blob, reason } = await draft(file);
-  if (blob === file || blob.type !== 'image/avif' || blob.size >= file.size) {
-    throw new Error(reason || '小さい可逆 AVIF 版を作成できませんでした。');
-  }
+  if (blob?.type !== 'image/avif') throw new Error(reason || '可逆 AVIF を作成できませんでした。');
   return JSON.stringify({
     original_url: URL.createObjectURL(file),
     avif_url: URL.createObjectURL(blob),
@@ -78,16 +87,15 @@ window.remioComparePhoto = async file => {
   });
 };
 
-window.remioSavePhoto = async (id, title, file, useOriginal, onUploading) => {
-  if (useOriginal && !prepared.has(file)) {
-    prepared.set(file, avifDrafts.get(file)?.then(({ exif }) => ({ blob: file, exif })) ?? prepare(file, false));
+window.remioSavePhoto = async (id, title, file, onUploading) => {
+  const { blob, exif, reason } = await draft(file);
+  if (blob?.type !== 'image/avif') {
+    return JSON.stringify({ conversion_failed: reason || '可逆 AVIF を作成できませんでした。' });
   }
-  const { blob, exif, reason } = await (useOriginal ? prepared.get(file) : draft(file));
-  if (!useOriginal && reason) return JSON.stringify({ original_required: reason });
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
   const headers = {
     'Content-Type': blob.type,
-    'X-Remio-Storage-Mode': blob.type === 'image/avif' && file.type !== blob.type ? 'avif-only' : 'original',
+    'X-Remio-Storage-Mode': 'avif-only',
     'X-Remio-Title': encodeURIComponent(title),
     'X-Remio-SHA256': Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join(''),
   };

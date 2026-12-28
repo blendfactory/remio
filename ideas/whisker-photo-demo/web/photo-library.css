@@ -49,7 +49,7 @@ input[type=search] {
 .samples figure { margin: 0; }
 .samples img { display: block; width: 100%; height: min(100px, 24vw); object-fit: contain; background: #e5ebdf; }
 .queue p[data-status=failed], .queue p[data-status=invalid] { color: #913421; }
-.queue p[data-status=needs-original] { color: #795023; }
+.queue p[data-status=conversion-failed] { color: #795023; }
 .queue p[data-status=saved] { color: #294536; }
 .status { min-height: 1.5em; margin: 6px 0; color: #495449; }
 .grid {

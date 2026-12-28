@@ -63,7 +63,7 @@ test('JPEG with a potential auxiliary image in XMP is rejected', () => {
 });
 
 test('YUV WebAssembly outputs a verified AVIF containing both native planes and gain metadata', async () => {
-  const { encodeYuvAvif } = await import('../web/yuv-avif.js');
+  const { encodeDepthAvif, encodeMonochromeAvif, encodeYuvAvif } = await import('../web/yuv-avif.js');
   const wasm = await readFile(new URL('../web/pkg/avif/yuv-avif.wasm', import.meta.url));
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response(wasm);
@@ -89,8 +89,17 @@ test('YUV WebAssembly outputs a verified AVIF containing both native planes and 
     await assert.rejects(encodeYuvAvif(packet.subarray(0, -1)), /conversion failed/);
     const depthHeader = new Uint32Array(26);
     depthHeader.set([depthHeader.byteLength, map.byteLength, 32, 24, 2, 2, 2, 1]);
-    const depth = Buffer.from(await encodeYuvAvif(Buffer.concat([Buffer.from(depthHeader.buffer), map]), true));
+    const depth = Buffer.from(await encodeDepthAvif(Buffer.concat([Buffer.from(depthHeader.buffer), map])));
     assert.equal(depth.toString('ascii', 8, 12), 'avif');
+    for (const bitDepth of [8, 10, 12]) {
+      const mask = (1 << bitDepth) - 1;
+      const data = Uint16Array.from({ length: 16 * 24 * 4 },
+        (_, index) => index % 4 === 3 ? mask : (Math.floor(index / 4) * 23) & mask);
+      const mono = Buffer.from(await encodeMonochromeAvif({ data, width: 16, height: 24, bitDepth }));
+      const config = mono.indexOf('av1C');
+      assert.ok(config > 0);
+      assert.ok(mono[config + 6] & 0x10, 'AV1 signals monochrome rather than three identical channels');
+    }
   } finally {
     globalThis.fetch = originalFetch;
   }

@@ -30,22 +30,23 @@ static avifBool validSpan(Span span, uint32_t size)
 }
 
 static avifResult loadImage(const uint8_t *bytes, uint32_t size, const PlaneImage *source,
-                            avifPixelFormat format, avifImage **out)
+                            avifPixelFormat format, uint32_t bitDepth, avifImage **out)
 {
     if (!validSpan(source->samples, size) || !source->width || !source->height ||
         source->width > 16384 || source->height > 16384 ||
         (uint64_t)source->width * source->height > 26000000 ||
         source->primaries > 255 || source->transfer > 255 || source->matrix > 255 ||
-        source->fullRange > 1) {
+        source->fullRange > 1 || (bitDepth != 8 && bitDepth != 10 && bitDepth != 12)) {
         return AVIF_RESULT_INVALID_ARGUMENT;
     }
     const uint32_t cw = (source->width + 1) / 2;
     const uint32_t ch = (source->height + 1) / 2;
     const uint32_t length = source->width * source->height +
         (format == AVIF_PIXEL_FORMAT_YUV420 ? 2 * cw * ch : 0);
-    if (source->samples.size != length) return AVIF_RESULT_INVALID_ARGUMENT;
+    const uint32_t sampleBytes = bitDepth > 8 ? 2 : 1;
+    if (source->samples.size != length * sampleBytes) return AVIF_RESULT_INVALID_ARGUMENT;
 
-    avifImage *image = avifImageCreate(source->width, source->height, 8, format);
+    avifImage *image = avifImageCreate(source->width, source->height, bitDepth, format);
     if (!image) return AVIF_RESULT_OUT_OF_MEMORY;
     *out = image;
     image->colorPrimaries = source->primaries;
@@ -57,11 +58,11 @@ static avifResult loadImage(const uint8_t *bytes, uint32_t size, const PlaneImag
     const uint8_t *start = bytes + source->samples.offset;
     const int count = format == AVIF_PIXEL_FORMAT_YUV400 ? 1 : 3;
     for (int channel = 0; channel < count; channel++) {
-        const uint32_t width = avifImagePlaneWidth(image, channel);
+        const uint32_t rowBytes = avifImagePlaneWidth(image, channel) * sampleBytes;
         const uint32_t height = avifImagePlaneHeight(image, channel);
         for (uint32_t row = 0; row < height; row++) {
-            memcpy(image->yuvPlanes[channel] + row * image->yuvRowBytes[channel], start, width);
-            start += width;
+            memcpy(image->yuvPlanes[channel] + row * image->yuvRowBytes[channel], start, rowBytes);
+            start += rowBytes;
         }
     }
     return AVIF_RESULT_OK;
@@ -83,11 +84,11 @@ static avifBool sameImage(const avifImage *a, const avifImage *b)
     }
     const int count = a->yuvFormat == AVIF_PIXEL_FORMAT_YUV400 ? 1 : 3;
     for (int channel = 0; channel < count; channel++) {
-        const uint32_t width = avifImagePlaneWidth(a, channel);
+        const uint32_t rowBytes = avifImagePlaneWidth(a, channel) * (a->depth > 8 ? 2 : 1);
         const uint32_t height = avifImagePlaneHeight(a, channel);
         for (uint32_t row = 0; row < height; row++) {
             if (memcmp(a->yuvPlanes[channel] + row * a->yuvRowBytes[channel],
-                       b->yuvPlanes[channel] + row * b->yuvRowBytes[channel], width)) {
+                       b->yuvPlanes[channel] + row * b->yuvRowBytes[channel], rowBytes)) {
                 return AVIF_FALSE;
             }
         }
@@ -95,23 +96,23 @@ static avifBool sameImage(const avifImage *a, const avifImage *b)
     return AVIF_TRUE;
 }
 
-// Encode an auxiliary depth plane at its original dimensions and sample values.
-int encodeDepthAvif(const uint8_t *bytes, uint32_t size, Output *out)
+// Encode an auxiliary monochrome plane and verify every decoded sample.
+int encodeMonochromeAvif(const uint8_t *bytes, uint32_t size, Output *out, uint32_t bitDepth)
 {
     if (size < sizeof(Input)) return AVIF_RESULT_INVALID_ARGUMENT;
     const Input *input = (const Input *)bytes;
-    avifImage *depth = NULL;
+    avifImage *image = NULL;
     avifEncoder *encoder = avifEncoderCreate();
     avifDecoder *decoder = avifDecoderCreate();
     avifRWData encoded = AVIF_DATA_EMPTY;
     avifResult status = AVIF_RESULT_OUT_OF_MEMORY;
     if (!encoder || !decoder) goto done;
-    status = loadImage(bytes, size, &input->primary, AVIF_PIXEL_FORMAT_YUV400, &depth);
+    status = loadImage(bytes, size, &input->primary, AVIF_PIXEL_FORMAT_YUV400, bitDepth, &image);
     if (status != AVIF_RESULT_OK) goto done;
     encoder->quality = AVIF_QUALITY_LOSSLESS;
     encoder->speed = 8;
     encoder->maxThreads = 1;
-    status = avifEncoderWrite(encoder, depth, &encoded);
+    status = avifEncoderWrite(encoder, image, &encoded);
     if (status != AVIF_RESULT_OK) goto done;
     status = avifDecoderSetIOMemory(decoder, encoded.data, encoded.size);
     if (status != AVIF_RESULT_OK) goto done;
@@ -119,7 +120,7 @@ int encodeDepthAvif(const uint8_t *bytes, uint32_t size, Output *out)
     if (status != AVIF_RESULT_OK) goto done;
     status = avifDecoderNextImage(decoder);
     if (status != AVIF_RESULT_OK) goto done;
-    if (!sameImage(depth, decoder->image)) {
+    if (!sameImage(image, decoder->image)) {
         status = AVIF_RESULT_DECODE_COLOR_FAILED;
         goto done;
     }
@@ -130,7 +131,7 @@ done:
     avifRWDataFree(&encoded);
     if (decoder) avifDecoderDestroy(decoder);
     if (encoder) avifEncoderDestroy(encoder);
-    if (depth) avifImageDestroy(depth);
+    if (image) avifImageDestroy(image);
     return status;
 }
 
@@ -174,14 +175,14 @@ int encodeYuvAvif(const uint8_t *bytes, uint32_t size, Output *out)
     avifDiagnostics diag = {0};
     avifResult status;
 #define CHECK(expr) do { status = (expr); if (status != AVIF_RESULT_OK) goto done; } while (0)
-    CHECK(loadImage(bytes, size, &input->primary, AVIF_PIXEL_FORMAT_YUV420, &base));
+    CHECK(loadImage(bytes, size, &input->primary, AVIF_PIXEL_FORMAT_YUV420, 8, &base));
     base->gainMap = avifGainMapCreate();
     if (!base->gainMap) {
         status = AVIF_RESULT_OUT_OF_MEMORY;
         goto done;
     }
     avifGainMap *gain = base->gainMap;
-    CHECK(loadImage(bytes, size, &input->gain, AVIF_PIXEL_FORMAT_YUV400, &gain->image));
+    CHECK(loadImage(bytes, size, &input->gain, AVIF_PIXEL_FORMAT_YUV400, 8, &gain->image));
     const uint32_t mapWidth = scaledEdge(gain->image->width, input->width, base->width);
     const uint32_t mapHeight = scaledEdge(gain->image->height, input->height, base->height);
     CHECK(avifImageScale(base, input->width, input->height, &diag));

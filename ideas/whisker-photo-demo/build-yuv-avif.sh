@@ -48,7 +48,7 @@ for filename in scale scale_common scale_any row_common planar_functions; do
     set -- "$@" "$work/avif/third_party/libyuv/source/$filename.c"
 done
 "$WASI_SDK_PATH/bin/clang" -O3 -mexec-model=reactor -mllvm -wasm-enable-sjlj \
-    -Wl,--strip-all,--export=malloc,--export=free,--export=encodeYuvAvif,--export=encodeDepthAvif -Wl,-z,stack-size=2097152 \
+    -Wl,--strip-all,--export=malloc,--export=free,--export=encodeYuvAvif,--export=encodeMonochromeAvif -Wl,-z,stack-size=2097152 \
     -DAVIF_CODEC_AOM=1 -DAVIF_CODEC_AOM_ENCODE=1 -DAVIF_CODEC_AOM_DECODE=1 \
     -I"$work/aom" -I"$work/avif/include" -I"$work/avif/src" -I"$work/avif/third_party/libyuv/include" \
     codec/yuv-avif.c "$@" "$work/aom-build/libaom.a" -lsetjmp -o "$work/yuv-avif.wasm"

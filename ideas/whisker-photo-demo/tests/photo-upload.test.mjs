@@ -115,12 +115,19 @@ test('client saves only lossless AVIF, keeps Exif across retry, and skips unsupp
   assert.ok(converted.bytes < heif.size, JSON.stringify(converted));
   assert.equal(requests[3].headers['Content-Type'], 'image/avif');
   assert.equal(requests[3].headers['X-Remio-Storage-Mode'], 'avif-only');
-  const hdr = new Blob([hdrJpeg()], { type: 'image/jpeg' });
+  const grayJpeg = spawnSync('magick', ['-size', '32x24', 'gradient:', '-colorspace', 'gray', 'jpeg:-']);
+  assert.equal(grayJpeg.status, 0, grayJpeg.stderr?.toString());
+  const hdr = new Blob([hdrJpeg(grayJpeg.stdout)], { type: 'image/jpeg' });
   const hdrResult = JSON.parse(await window.remioSavePhoto('fifth', 'hdr.jpeg', hdr));
   assert.ok(hdrResult.bytes < hdr.size, JSON.stringify(hdrResult));
   assert.equal(requests[4].headers['Content-Type'], 'image/avif');
   assert.notEqual(requests[4].bytes.indexOf(Buffer.from('tmap')), -1);
   assert.notEqual(requests[4].bytes.indexOf(Buffer.from('dimg')), -1);
+  const primaryConfig = requests[4].bytes.indexOf('av1C');
+  const gainConfig = requests[4].bytes.indexOf('av1C', primaryConfig + 4);
+  assert.ok(primaryConfig > 0 && gainConfig > primaryConfig);
+  assert.equal(requests[4].bytes[primaryConfig + 6] & 0x10, 0);
+  assert.equal(requests[4].bytes[gainConfig + 6] & 0x10, 0x10);
 
   const resizedJpeg = spawnSync('magick', ['-size', '1200x1600', 'gradient:', 'jpeg:-']);
   assert.equal(resizedJpeg.status, 0, resizedJpeg.stderr?.toString());

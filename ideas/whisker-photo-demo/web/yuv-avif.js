@@ -1,4 +1,25 @@
-export async function encodeYuvAvif(packet, depth = false) {
+const headerWords = 26;
+
+export function encodeYuvAvif(packet) {
+  return encodePacket(packet);
+}
+
+export function encodeDepthAvif(packet) {
+  return encodePacket(packet, 8);
+}
+
+export function encodeMonochromeAvif({ data, width, height, bitDepth }) {
+  const headerBytes = headerWords * Uint32Array.BYTES_PER_ELEMENT;
+  const sampleBytes = bitDepth > 8 ? 2 : 1;
+  const planeBytes = width * height * sampleBytes;
+  const packet = new Uint8Array(headerBytes + planeBytes);
+  new Uint32Array(packet.buffer, 0, headerWords).set([headerBytes, planeBytes, width, height, 2, 2, 2, 1]);
+  const plane = sampleBytes === 1 ? packet.subarray(headerBytes) : new Uint16Array(packet.buffer, headerBytes);
+  for (let i = 0; i < plane.length; i++) plane[i] = data[i * 4];
+  return encodePacket(packet, bitDepth);
+}
+
+async function encodePacket(packet, monochromeBitDepth) {
   let codec;
   const noFileSystem = () => 8; // WASI EBADF. The codec works entirely in memory.
   const imports = {
@@ -32,8 +53,8 @@ export async function encodeYuvAvif(packet, depth = false) {
   try {
     if (!input || !output) throw new Error('YUV AVIF codec could not allocate memory');
     new Uint8Array(codec.memory.buffer, input, packet.byteLength).set(packet);
-    const encode = depth ? codec.encodeDepthAvif : codec.encodeYuvAvif;
-    const status = encode(input, packet.byteLength, output);
+    const status = monochromeBitDepth === undefined ? codec.encodeYuvAvif(input, packet.byteLength, output)
+      : codec.encodeMonochromeAvif(input, packet.byteLength, output, monochromeBitDepth);
     if (status !== 0) throw new Error(`YUV AVIF conversion failed with status ${status}`);
     const result = new DataView(codec.memory.buffer, output, 8);
     address = result.getUint32(0, true);

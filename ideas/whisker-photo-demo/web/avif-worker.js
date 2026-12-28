@@ -90,6 +90,17 @@ async function readHeif(bytes) {
   }
 }
 
+async function encodeGainMap(gain, codec) {
+  const { data } = gain;
+  // Some HDR readers decode identical RGB channels as separate gains. A
+  // monochrome bitstream carries the same values and restores a neutral gain.
+  if (data.every((sample, i) => i % 4 === 3 || sample === data[i - i % 4])) {
+    const { encodeMonochromeAvif } = await import('./yuv-avif.js');
+    return encodeMonochromeAvif(gain);
+  }
+  return codec.encode(gain);
+}
+
 async function makeAvif(file, bytes, setPhase) {
   if (isHeif(file.type)) {
     try {
@@ -111,12 +122,12 @@ async function makeAvif(file, bytes, setPhase) {
   setPhase('encode');
   let output = codec.encode(image);
   if (image.color) output = withAvifColor(output, image.color);
-  const gain = image.gain && { ...image.gain, encoded: codec.encode(image.gain) };
+  const gain = image.gain && { ...image.gain, encoded: await encodeGainMap(image.gain, codec) };
   let depth;
   if (image.depth) {
     setPhase('depth');
-    const { encodeYuvAvif } = await import('./yuv-avif.js');
-    depth = { ...image.depth, encoded: await encodeYuvAvif(image.depth.packet, true) };
+    const { encodeDepthAvif } = await import('./yuv-avif.js');
+    depth = { ...image.depth, encoded: await encodeDepthAvif(image.depth.packet) };
   }
   if (gain || depth) output = withAvifAuxiliary(output, gain, depth);
   return output;

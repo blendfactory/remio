@@ -51,13 +51,13 @@ export const exif = {
 export const jpegWithExif = insertBeforeScan(jpeg, segment(0xe1, Buffer.concat([Buffer.from('Exif\0\0'), tiff()])));
 export const paddedJpeg = insertBeforeScan(jpegWithExif, segment(0xfe, Buffer.alloc(4096, 32)));
 
-export function hdrJpeg() {
+export function hdrJpeg(gainJpeg) {
   const prefix = Buffer.from('urn:iso:std:iso:ts:21496:-1\0');
   const parameters = Buffer.alloc(61);
   parameters[4] = 0x40;
   const fractions = [0, 1, 2, 1, 0, 1, 2, 1, 1, 1, 0, 1, 0, 1];
   fractions.forEach((value, i) => parameters.writeUInt32BE(value, 5 + i * 4));
-  const gain = insertBeforeScan(jpeg, segment(0xe2, Buffer.concat([prefix, parameters])));
+  const gain = insertBeforeScan(gainJpeg, segment(0xe2, Buffer.concat([prefix, parameters])));
   const mpf = Buffer.alloc(86);
   mpf.write('MPF\0MM');
   mpf.writeUInt16BE(42, 6);

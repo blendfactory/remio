@@ -95,6 +95,45 @@ static avifBool sameImage(const avifImage *a, const avifImage *b)
     return AVIF_TRUE;
 }
 
+// Encode an auxiliary depth plane at its original dimensions and sample values.
+int encodeDepthAvif(const uint8_t *bytes, uint32_t size, Output *out)
+{
+    if (size < sizeof(Input)) return AVIF_RESULT_INVALID_ARGUMENT;
+    const Input *input = (const Input *)bytes;
+    avifImage *depth = NULL;
+    avifEncoder *encoder = avifEncoderCreate();
+    avifDecoder *decoder = avifDecoderCreate();
+    avifRWData encoded = AVIF_DATA_EMPTY;
+    avifResult status = AVIF_RESULT_OUT_OF_MEMORY;
+    if (!encoder || !decoder) goto done;
+    status = loadImage(bytes, size, &input->primary, AVIF_PIXEL_FORMAT_YUV400, &depth);
+    if (status != AVIF_RESULT_OK) goto done;
+    encoder->quality = AVIF_QUALITY_LOSSLESS;
+    encoder->speed = 8;
+    encoder->maxThreads = 1;
+    status = avifEncoderWrite(encoder, depth, &encoded);
+    if (status != AVIF_RESULT_OK) goto done;
+    status = avifDecoderSetIOMemory(decoder, encoded.data, encoded.size);
+    if (status != AVIF_RESULT_OK) goto done;
+    status = avifDecoderParse(decoder);
+    if (status != AVIF_RESULT_OK) goto done;
+    status = avifDecoderNextImage(decoder);
+    if (status != AVIF_RESULT_OK) goto done;
+    if (!sameImage(depth, decoder->image)) {
+        status = AVIF_RESULT_DECODE_COLOR_FAILED;
+        goto done;
+    }
+    out->bytes = encoded.data;
+    out->size = (uint32_t)encoded.size;
+    encoded = (avifRWData)AVIF_DATA_EMPTY;
+done:
+    avifRWDataFree(&encoded);
+    if (decoder) avifDecoderDestroy(decoder);
+    if (encoder) avifEncoderDestroy(encoder);
+    if (depth) avifImageDestroy(depth);
+    return status;
+}
+
 static avifBool sameGainMap(const avifGainMap *a, const avifGainMap *b)
 {
     return b && b->image && sameImage(a->image, b->image) &&

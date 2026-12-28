@@ -1,4 +1,4 @@
-export async function encodeYuvAvif(packet) {
+export async function encodeYuvAvif(packet, depth = false) {
   let codec;
   const noFileSystem = () => 8; // WASI EBADF. The codec works entirely in memory.
   const imports = {
@@ -32,7 +32,8 @@ export async function encodeYuvAvif(packet) {
   try {
     if (!input || !output) throw new Error('YUV AVIF codec could not allocate memory');
     new Uint8Array(codec.memory.buffer, input, packet.byteLength).set(packet);
-    const status = codec.encodeYuvAvif(input, packet.byteLength, output);
+    const encode = depth ? codec.encodeDepthAvif : codec.encodeYuvAvif;
+    const status = encode(input, packet.byteLength, output);
     if (status !== 0) throw new Error(`YUV AVIF conversion failed with status ${status}`);
     const result = new DataView(codec.memory.buffer, output, 8);
     address = result.getUint32(0, true);

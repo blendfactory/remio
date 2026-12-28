@@ -191,9 +191,9 @@ fn append_data(packet: &mut Vec<u8>, offset: usize, bytes: &[u8]) {
 }
 
 fn make_packet(bytes: &[u8]) -> Option<Vec<u8>> {
-    let (file, info, gain) = checked_heif(bytes)?;
+    let (file, info, gain, depth) = checked_heif(bytes).ok()?;
     let gain = gain?;
-    if info.bit_depth != 8 || info.has_alpha {
+    if info.bit_depth != 8 || info.has_alpha || depth.is_some() {
         return None;
     }
     let primary = file.primary_id;
@@ -220,6 +220,101 @@ fn make_packet(bytes: &[u8]) -> Option<Vec<u8>> {
         ],
     );
     Some(packet)
+}
+
+pub(super) struct Depth {
+    pub packet: Vec<u8>,
+    pub xmp: Vec<u8>,
+    pub calibration: Vec<u8>,
+}
+
+pub(super) fn decode_depth(file: &HeifFile<'_>, id: u32, source: (u32, u32)) -> Option<Depth> {
+    let mut turns = 0;
+    for property in file.item_properties(id).ok()? {
+        match property {
+            Property::Rotation(rotation) => turns = (turns + rotation) % 4,
+            Property::Mirror(_) | Property::CleanAperture { .. } => return None,
+            Property::Unknown(kind, _) if kind.0 == *b"cloc" => return None,
+            _ => {}
+        }
+    }
+    if file.item(id).ok()?.item_type.0 != *b"hvc1" || !file.referenced_items(id, b"pred").is_empty()
+    {
+        return None;
+    }
+    let mut stream = Vec::new();
+    file.hevc_bitstream_into(id, &mut stream).ok()?;
+    let mut workspace = DecodeWorkspace::default();
+    let (decoded, _) = decode_picture_view_into(
+        &stream,
+        DecodeOptions::new().with_max_pixels(4_200_000),
+        &mut workspace,
+    )
+    .ok()?;
+    let DecodedFrameView::U8(frame, crop) = decoded else {
+        return None;
+    };
+    let (coded_width, coded_height) = (crop.widths[0], crop.heights[0]);
+    let (width, height) = if turns % 2 == 0 {
+        (coded_width, coded_height)
+    } else {
+        (coded_height, coded_width)
+    };
+    let (source_width, source_height) = (u64::from(source.0), u64::from(source.1));
+    if frame.chroma_format != 0
+        || width == 0
+        || height == 0
+        || (u64::from(width) * source_height).abs_diff(u64::from(height) * source_width)
+            > source_width.max(source_height)
+    {
+        return None;
+    }
+    let stride = frame.widths[0] as usize;
+    let start = crop.y[0] as usize * stride + crop.x[0] as usize;
+    let offset = HEADER_WORDS * 4;
+    let mut packet = vec![0; offset + (width * height) as usize];
+    put_words(
+        &mut packet,
+        0,
+        &[offset as u32, width * height, width, height, 2, 2, 2, 1],
+    );
+    let (coded_width, coded_height, width) =
+        (coded_width as usize, coded_height as usize, width as usize);
+    for row in 0..coded_height {
+        let at = start + row * stride;
+        for (column, &value) in frame.planes[0]
+            .get(at..at + coded_width)?
+            .iter()
+            .enumerate()
+        {
+            let (x, y) = match turns {
+                1 => (row, coded_width - 1 - column),
+                2 => (coded_width - 1 - column, coded_height - 1 - row),
+                3 => (coded_height - 1 - row, column),
+                _ => (column, row),
+            };
+            packet[offset + y * width + x] = value;
+        }
+    }
+    let calibration = file.auxiliary_subtypes(id).ok()?.unwrap_or_default();
+    let xmp = match file.referencing_items(id, b"cdsc").as_slice() {
+        [] => Vec::new(),
+        [metadata]
+            if file.item(*metadata).ok()?.content_type.as_deref()
+                == Some("application/rdf+xml") =>
+        {
+            file.item_data(*metadata).ok()?.into_owned()
+        }
+        _ => return None,
+    };
+    if calibration.len() > MAX_COLOR_PROFILE || xmp.len() > MAX_COLOR_PROFILE {
+        return None;
+    }
+    Some(Depth {
+        packet,
+        xmp,
+        calibration: calibration.to_vec(),
+    })
 }
 
 #[wasm_bindgen]

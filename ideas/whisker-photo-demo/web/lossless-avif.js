@@ -123,22 +123,44 @@ function singleAvif(encoded) {
   };
 }
 
-// Preserve the two independently verified AV1 bitstreams and the input ISO
-// 21496-1 metadata. The tone-mapped item is preferred by HDR-aware readers,
-// and the same primary image is available to readers that only display SDR.
-export function withAvifGainMap(primary, gain, metadata, alternateColor) {
+// Package independently verified AV1 bitstreams and their source auxiliary metadata.
+export function withAvifAuxiliary(primary, gain, depth) {
   const base = singleAvif(primary);
-  const map = singleAvif(gain);
-  const ispe = base.properties.find(property => property.type === 0x69737065);
-  if (!ispe || !metadata.length || !alternateColor.length) throw new Error('Incomplete gain map');
-  const tmap = [
-    ispe,
-    { type: 0x636f6c72, content: box('colr', alternateColor) },
-  ];
-  const properties = [base.properties, tmap, map.properties];
+  const items = [{ ...base, type: 'av01' }];
+  const references = [];
+  let alternatives;
+  if (gain) {
+    const ispe = base.properties.find(property => property.type === 0x69737065);
+    if (!ispe || !gain.metadata.length || !gain.alternateColor.length) throw new Error('Incomplete gain map');
+    const properties = [ispe, { type: 0x636f6c72, content: box('colr', gain.alternateColor) }];
+    items.push(
+      { type: 'tmap', properties, payload: gain.metadata },
+      { ...singleAvif(gain.encoded), type: 'av01', hidden: true },
+    );
+    references.push(box('dimg', u16(2), u16(2), u16(1), u16(3)));
+    alternatives = box('grpl', fullBox('altr', 0, u32(7), u32(2), u32(2), u32(1)));
+  }
+  if (depth) {
+    const depthId = items.length + 1;
+    const map = singleAvif(depth.encoded);
+    const auxType = fullBox('auxC', 0, tag('urn:mpeg:mpegB:cicp:systems:auxiliary:depth'), bytes(0));
+    const properties = map.properties.filter(property => property.type !== 0x636f6c72);
+    properties.push({ type: 0x61757843, content: auxType });
+    items.push({ type: 'av01', properties, payload: map.payload, hidden: true });
+    references.push(box('auxl', u16(depthId), gain ? concat(u16(2), u16(1), u16(2)) : concat(u16(1), u16(1))));
+    for (const [payload, mime] of [
+      [depth.xmp, 'application/rdf+xml'],
+      [depth.calibration, 'application/octet-stream'],
+    ]) {
+      if (!payload.length) continue;
+      items.push({ type: 'mime', mime, properties: [], payload, hidden: true });
+      references.push(box('cdsc', u16(items.length), u16(1), u16(depthId)));
+    }
+  }
   const unique = [];
-  const associations = properties.map((item, index) => {
-    const ids = item.map(property => {
+  const associations = items.flatMap((item, index) => {
+    if (!item.properties.length) return [];
+    const ids = item.properties.map(property => {
       let position = unique.findIndex(entry => entry.type === property.type &&
         entry.content.length === property.content.length &&
         entry.content.every((value, i) => value === property.content[i]));
@@ -146,24 +168,24 @@ export function withAvifGainMap(primary, gain, metadata, alternateColor) {
       if (position >= 127) throw new Error('Too many AVIF properties');
       return (position + 1) | (property.type === 0x61763143 ? 128 : 0);
     });
-    return concat(u16(index + 1), bytes(ids.length, ...ids));
+    return [concat(u16(index + 1), bytes(ids.length, ...ids))];
   });
   const iprp = box('iprp', box('ipco', ...unique.map(property => property.content)),
     fullBox('ipma', 0, u32(associations.length), ...associations));
-  const itemInfo = (id, type, hidden = 0) => fullBox('infe', 0x02000000 | hidden, u16(id), u16(0), tag(type), bytes(0));
-  const iinf = fullBox('iinf', 0, u16(3), itemInfo(1, 'av01'), itemInfo(2, 'tmap'), itemInfo(3, 'av01', 1));
-  const iref = fullBox('iref', 0, box('dimg', u16(2), u16(2), u16(1), u16(3)));
-  const grpl = box('grpl', fullBox('altr', 0, u32(4), u32(2), u32(2), u32(1)));
-  const ftyp = box('ftyp', tag('avif'), u32(0), tag('avifmif1miaftmap'));
-  const payloads = [base.payload, metadata, map.payload];
+  const info = items.map((item, index) => fullBox('infe', 0x02000000 | Number(Boolean(item.hidden)),
+    u16(index + 1), u16(0), tag(item.type), bytes(0), ...(item.mime ? [tag(item.mime), bytes(0)] : [])));
+  const iinf = fullBox('iinf', 0, u16(items.length), ...info);
+  const iref = fullBox('iref', 0, ...references);
+  const ftyp = box('ftyp', tag('avif'), u32(0), tag(gain ? 'avifmif1miaftmap' : 'avifmif1miaf'));
   function meta(start) {
-    const entries = payloads.map((payload, index) => {
+    const entries = items.map(({ payload }, index) => {
       const extent = concat(u16(index + 1), u16(0), u16(1), u32(start), u32(payload.length));
       start += payload.length;
       return extent;
     });
-    const iloc = fullBox('iloc', 0, u16(0x4400), u16(3), ...entries);
-    return fullBox('meta', 0, base.handler, fullBox('pitm', 0, u16(1)), iloc, iinf, iref, iprp, grpl);
+    const iloc = fullBox('iloc', 0, u16(0x4400), u16(items.length), ...entries);
+    return fullBox('meta', 0, base.handler, fullBox('pitm', 0, u16(1)), iloc, iinf, iref, iprp,
+      ...(alternatives ? [alternatives] : []));
   }
-  return concat(ftyp, meta(ftyp.length + meta(0).length + 8), box('mdat', ...payloads));
+  return concat(ftyp, meta(ftyp.length + meta(0).length + 8), box('mdat', ...items.map(item => item.payload)));
 }

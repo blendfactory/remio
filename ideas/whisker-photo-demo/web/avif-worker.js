@@ -80,6 +80,10 @@ async function readHeif(bytes) {
         metadata: decoded.gain_metadata(), alternateColor: decoded.alternate_color(),
       };
     }
+    const depth = decoded.depth_packet();
+    if (depth.length) {
+      image.depth = { packet: depth, xmp: decoded.depth_xmp(), calibration: decoded.depth_calibration() };
+    }
     return image;
   } finally {
     decoded.free();
@@ -102,13 +106,17 @@ async function makeAvif(file, bytes) {
 
   const image = isHeif(file.type) ? await readHeif(bytes)
     : file.type === 'image/jpeg' ? await readJpeg(file, bytes) : await readRaster(file, bytes);
-  const { openAvifCodec, withAvifColor, withAvifGainMap } = await import('./lossless-avif.js');
+  const { openAvifCodec, withAvifColor, withAvifAuxiliary } = await import('./lossless-avif.js');
   const codec = await openAvifCodec();
   let output = codec.encode(image);
   if (image.color) output = withAvifColor(output, image.color);
-  if (image.gain) {
-    output = withAvifGainMap(output, codec.encode(image.gain), image.gain.metadata, image.gain.alternateColor);
+  const gain = image.gain && { ...image.gain, encoded: codec.encode(image.gain) };
+  let depth;
+  if (image.depth) {
+    const { encodeYuvAvif } = await import('./yuv-avif.js');
+    depth = { ...image.depth, encoded: await encodeYuvAvif(image.depth.packet, true) };
   }
+  if (gain || depth) output = withAvifAuxiliary(output, gain, depth);
   return output;
 }
 

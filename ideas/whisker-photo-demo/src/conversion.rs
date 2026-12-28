@@ -14,10 +14,26 @@ pub struct HeifPreview {
     gain: Option<heifer::Image>,
     gain_metadata: Vec<u8>,
     alternate_color: Vec<u8>,
+    depth: Option<yuv::Depth>,
 }
 
 #[wasm_bindgen]
 impl HeifPreview {
+    pub fn depth_packet(&self) -> Vec<u8> {
+        self.depth
+            .as_ref()
+            .map_or_else(Vec::new, |depth| depth.packet.clone())
+    }
+    pub fn depth_xmp(&self) -> Vec<u8> {
+        self.depth
+            .as_ref()
+            .map_or_else(Vec::new, |depth| depth.xmp.clone())
+    }
+    pub fn depth_calibration(&self) -> Vec<u8> {
+        self.depth
+            .as_ref()
+            .map_or_else(Vec::new, |depth| depth.calibration.clone())
+    }
     pub fn width(&self) -> u32 {
         self.primary.width
     }
@@ -169,11 +185,22 @@ struct HeifGainMap {
     metadata: Vec<u8>,
 }
 
+const UNSUPPORTED_HEIF: &str = "HEIC／HEIF を読み込めませんでした。";
+const HEIF_DEPTH: &str = "heif-depth";
+
 fn checked_heif(
     bytes: &[u8],
-) -> Option<(heifer::HeifFile<'_>, heifer::ImageInfo, Option<HeifGainMap>)> {
-    let info = heifer::read_info(bytes).ok()?;
-    let file = heifer::HeifFile::parse(bytes).ok()?;
+) -> Result<
+    (
+        heifer::HeifFile<'_>,
+        heifer::ImageInfo,
+        Option<HeifGainMap>,
+        Option<u32>,
+    ),
+    &'static str,
+> {
+    let info = heifer::read_info(bytes).map_err(|_| UNSUPPORTED_HEIF)?;
+    let file = heifer::HeifFile::parse(bytes).map_err(|_| UNSUPPORTED_HEIF)?;
     let primary_id = file.primary_id;
     let tone_maps: Vec<_> = file
         .items
@@ -184,14 +211,14 @@ fn checked_heif(
         [] => None,
         [tone] => {
             let [base, gain] = file.referenced_items(tone.id, b"dimg") else {
-                return None;
+                return Err(UNSUPPORTED_HEIF);
             };
             if *base != primary_id || *gain == primary_id {
-                return None;
+                return Err(UNSUPPORTED_HEIF);
             }
-            let data = file.item_data(tone.id).ok()?;
+            let data = file.item_data(tone.id).map_err(|_| UNSUPPORTED_HEIF)?;
             if !iso_gain_metadata(&data) {
-                return None;
+                return Err(UNSUPPORTED_HEIF);
             }
             Some(HeifGainMap {
                 tone: tone.id,
@@ -199,15 +226,24 @@ fn checked_heif(
                 metadata: data.into_owned(),
             })
         }
-        _ => return None,
+        _ => return Err(UNSUPPORTED_HEIF),
     };
     let gain_id = gain.as_ref().map(|gain| gain.image);
     let tone_id = gain.as_ref().map(|gain| gain.tone);
-    let auxiliary = heifer::item_auxiliary_images(&file, primary_id).ok()?;
+    let auxiliary =
+        heifer::item_auxiliary_images(&file, primary_id).map_err(|_| UNSUPPORTED_HEIF)?;
+    let mut depths = auxiliary
+        .iter()
+        .filter(|image| image.is_depth())
+        .map(|image| image.id);
+    let depth_id = depths.next();
+    if depths.next().is_some() {
+        return Err(HEIF_DEPTH);
+    }
     let unsupported_aux = auxiliary.len() != file.auxiliary_items(primary_id).len()
-        || auxiliary
-            .iter()
-            .any(|image| !image.is_alpha() && Some(image.id) != gain_id);
+        || auxiliary.iter().any(|image| {
+            !image.is_alpha() && Some(image.id) != gain_id && Some(image.id) != depth_id
+        });
     let other_still = file.items.iter().any(|item| {
         item.id != primary_id
             && Some(item.id) != tone_id
@@ -230,15 +266,15 @@ fn checked_heif(
         || gain_id.is_some() && info.has_alpha
         || u64::from(info.width) * u64::from(info.height) > MAX_PIXELS
     {
-        return None;
+        return Err(UNSUPPORTED_HEIF);
     }
-    Some((file, info, gain))
+    Ok((file, info, gain, depth_id))
 }
 
 #[wasm_bindgen]
 pub fn decode_heif(bytes: &[u8]) -> Result<HeifPreview, JsValue> {
-    let unreadable = || JsValue::from_str("HEIC／HEIF を読み込めませんでした。");
-    let (file, info, gain_map) = checked_heif(bytes).ok_or_else(unreadable)?;
+    let unreadable = || JsValue::from_str(UNSUPPORTED_HEIF);
+    let (file, info, gain_map, depth_id) = checked_heif(bytes).map_err(JsValue::from_str)?;
     let primary_id = file.primary_id;
     let options = heifer::Options::default()
         .with_max_pixels(MAX_PIXELS)
@@ -247,6 +283,11 @@ pub fn decode_heif(bytes: &[u8]) -> Result<HeifPreview, JsValue> {
     let color = item_color(&file, primary_id, true).ok_or_else(unreadable)?;
     let (width, height) = dimensions(info.width, info.height);
     let source_size = (info.width, info.height);
+    let depth = depth_id
+        .map(|id| {
+            yuv::decode_depth(&file, id, source_size).ok_or_else(|| JsValue::from_str(HEIF_DEPTH))
+        })
+        .transpose()?;
     let primary = if info.bit_depth == 8 {
         let decoded = heifer::decode_rgba8(bytes, &options).map_err(|_| unreadable())?;
         let scaled = resize(decoded, width, height);
@@ -294,6 +335,7 @@ pub fn decode_heif(bytes: &[u8]) -> Result<HeifPreview, JsValue> {
         gain,
         gain_metadata,
         alternate_color,
+        depth,
     })
 }
 

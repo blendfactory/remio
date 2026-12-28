@@ -87,6 +87,10 @@ test('YUV WebAssembly outputs a verified AVIF containing both native planes and 
     assert.notEqual(output.indexOf('dimg'), -1);
     assert.notEqual(output.indexOf(metadata), -1);
     await assert.rejects(encodeYuvAvif(packet.subarray(0, -1)), /conversion failed/);
+    const depthHeader = new Uint32Array(26);
+    depthHeader.set([depthHeader.byteLength, map.byteLength, 32, 24, 2, 2, 2, 1]);
+    const depth = Buffer.from(await encodeYuvAvif(Buffer.concat([Buffer.from(depthHeader.buffer), map]), true));
+    assert.equal(depth.toString('ascii', 8, 12), 'avif');
   } finally {
     globalThis.fetch = originalFetch;
   }

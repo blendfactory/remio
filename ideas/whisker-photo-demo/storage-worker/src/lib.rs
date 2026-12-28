@@ -1,4 +1,5 @@
 mod access;
+mod exif;
 mod media;
 mod r2_budget;
 
@@ -151,6 +152,7 @@ struct Upload {
     storage_mode: String,
     bytes: u64,
     sha256: String,
+    exif_json: Option<String>,
 }
 
 impl Upload {
@@ -199,6 +201,7 @@ impl Upload {
                 storage_mode: mode.into(),
                 bytes,
                 sha256: checksum.to_ascii_lowercase(),
+                exif_json: exif::parse(headers)?,
             },
             digest,
         ))
@@ -224,19 +227,20 @@ async fn save_photo(
     ];
     let [id_param, family, user] = owner.clone();
     library.db.prepare(
-        "INSERT INTO photos (id, family_id, uploader_id, title, mime, bytes, sha256, storage_mode, status)
-         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'pending'
+        "INSERT INTO photos (id, family_id, uploader_id, title, mime, bytes, sha256, storage_mode, status, exif_json)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'pending', ?10
          WHERE ?6 + (SELECT COALESCE(SUM(bytes), 0) FROM photos WHERE family_id = ?2) <= ?9
          ON CONFLICT(id) DO NOTHING",
     ).bind(&[
         id_param, family, user, upload.title.as_str().into(), upload.mime.as_str().into(),
         JsValue::from_f64(upload.bytes as f64), upload.sha256.as_str().into(),
         upload.storage_mode.as_str().into(), JsValue::from_f64(r2_budget::storage_limit(&env)? as f64),
+        upload.exif_json.as_deref().map_or(JsValue::NULL, JsValue::from_str),
     ]).map_err(internal)?.run().await.map_err(internal)?;
     let reserved = library
         .db
         .prepare(
-            "SELECT title, mime, bytes, sha256, storage_mode FROM photos
+            "SELECT title, mime, bytes, sha256, storage_mode, exif_json FROM photos
          WHERE id = ?1 AND family_id = ?2 AND uploader_id = ?3",
         )
         .bind(&owner)

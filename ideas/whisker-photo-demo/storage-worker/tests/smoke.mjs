@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { avif, exif, jpegWithExif as original } from '../../tests/fixtures.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const state = await mkdtemp(join(tmpdir(), 'remio-phase0-test-'));
@@ -35,12 +36,6 @@ function d1(...args) {
   assert.equal(result.status, 0, args.join(' '));
 }
 
-const original = await readFile(new URL('../../web/photos/photo-29.jpg', import.meta.url));
-// 16 × 16 AVIF generated from the bundled JPEG with ImageMagick.
-const avif = Buffer.from(
-  'AAAAHGZ0eXBhdmlmAAAAAG1pZjFhdmlmbWlhZgAAANZtZXRhAAAAAAAAACFoZGxyAAAAAAAAAABwaWN0AAAAAAAAAAAAAAAAAAAAACJpbG9jAAAAAERAAAEAAQAAAAAA+gABAAAAAAAAAFQAAAAjaWluZgAAAAAAAQAAABVpbmZlAgAAAAABAABhdjAxAAAAAA5waXRtAAAAAAABAAAAVmlwcnAAAAA4aXBjbwAAAAxhdjFDgQAMAAAAABRpc3BlAAAAAAAAABAAAAAQAAAAEHBpeGkAAAAAAwgICAAAABZpcG1hAAAAAAAAAAEAAQOBAgMAAABcbWRhdBIACgkYDP/aICGg0IAyRRlHh4Yhh5555oBVAHVy9OjhADrAsFZTSp120Azzp26o3/GdwMDMNowGlzgo9erw5R6JhvqaFmbXXKh931TDU7X1CMi3gA==',
-  'base64',
-);
 const api = '/api/photos';
 const timings = {};
 
@@ -59,7 +54,7 @@ async function request(path, token, expected, options = {}, label) {
 }
 
 function upload(id, token, expected, { bytes = original, mime = 'image/jpeg',
-  mode = 'original', title = '雪の山脈.jpg', timing,
+  mode = 'original', title = '雪の山脈.jpg', timing, metadata,
   sha256 = createHash('sha256').update(bytes).digest('hex'),
 } = {}) {
   return request(`${api}/${id}`, token, expected, {
@@ -69,6 +64,7 @@ function upload(id, token, expected, { bytes = original, mime = 'image/jpeg',
       'X-Remio-Storage-Mode': mode,
       'X-Remio-Title': encodeURIComponent(title),
       'X-Remio-SHA256': sha256,
+      ...(metadata === undefined ? {} : { 'X-Remio-Exif': encodeURIComponent(JSON.stringify(metadata)) }),
     },
     body: bytes,
   }, timing);
@@ -92,12 +88,16 @@ async function verify(owner) {
 
   const originalId = randomUUID();
   const avifId = randomUUID();
-  await upload(originalId, owner, 204, { timing: 'original-put' });
-  await upload(originalId, owner, 204);
-  await upload(originalId, member, 409);
-  await upload(originalId, owner, 409, { title: '別名.jpg' });
+  await upload(originalId, owner, 204, { timing: 'original-put', metadata: exif });
+  await upload(originalId, owner, 204, { metadata: { iso: exif.iso, ...exif } });
+  await upload(originalId, owner, 409);
+  await upload(originalId, owner, 409, { metadata: { ...exif, iso: 640 } });
+  await upload(randomUUID(), owner, 400, { metadata: { ...exif, gps: [12, 34] } });
+  await upload(randomUUID(), owner, 400, { metadata: { model: 'X'.repeat(600) } });
+  await upload(originalId, member, 409, { metadata: exif });
+  await upload(originalId, owner, 409, { title: '別名.jpg', metadata: exif });
   await upload(avifId, member, 204, {
-    bytes: avif, mime: 'image/avif', mode: 'avif-only', title: 'AVIF の山.jpg', timing: 'avif-put',
+    bytes: avif, mime: 'image/avif', mode: 'avif-only', title: 'AVIF の山.jpg', timing: 'avif-put', metadata: exif,
   });
   await upload(randomUUID(), owner, 415, { mode: 'avif-only' });
   await upload(randomUUID(), owner, 415, { bytes: Buffer.from('not an image') });
@@ -159,15 +159,24 @@ async function verify(owner) {
     upload(randomUUID(), owner, [204, 507]),
   ]);
   assert.deepEqual(simultaneous.map(result => result.status).sort(), [204, 507]);
-  await upload(originalId, owner, 204);
+  await upload(originalId, owner, 204, { metadata: exif });
 
   d1('execute', 'DB', '--command', "UPDATE r2_daily_operations SET used = CASE operation WHEN 'read' THEN 9999 ELSE 999 END WHERE day = date('now')");
   await request(ownerLink, owner, 200);
   await request(ownerLink, owner, 429);
-  await upload(originalId, owner, 429); // The last write was reserved, but its fallback HEAD is blocked.
+  await upload(originalId, owner, 429, { metadata: exif }); // The last write was reserved, but its fallback HEAD is blocked.
   d1('execute', 'DB', '--command', "UPDATE r2_daily_operations SET used = 9999 WHERE day = date('now') AND operation = 'read'");
-  await upload(originalId, owner, 429);
+  await upload(originalId, owner, 429, { metadata: exif });
   await request(ownerLink, owner, 200);
+  const db = spawnSync(wrangler, ['d1', 'execute', 'DB', '--json', '--command',
+    `SELECT id, exif_json FROM photos WHERE id IN ('${originalId}', '${avifId}')`, ...local],
+  { ...options, encoding: 'utf8' });
+  assert.equal(db.status, 0, db.stderr);
+  const rows = JSON.parse(db.stdout)[0].results;
+  assert.deepEqual(JSON.parse(rows.find(row => row.id === originalId).exif_json), exif);
+  assert.deepEqual(JSON.parse(rows.find(row => row.id === avifId).exif_json), exif);
+
+  console.log('PASS: Exif D1 persistence, metadata retry binding, and GPS rejection.');
   console.log('PASS: JWT, family authorization, private R2, original and AVIF bytes, ticket scope, revocation, and R2 budgets.');
   for (const [name, samples] of Object.entries(timings)) {
     samples.sort((a, b) => a - b);

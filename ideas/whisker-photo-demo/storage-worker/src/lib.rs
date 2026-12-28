@@ -101,6 +101,7 @@ struct Search {
     q: String,
     #[serde(default)]
     offset: u32,
+    after: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -121,11 +122,19 @@ async fn list_photos(
     if q.chars().count() > 120 {
         return Err(StatusCode::BAD_REQUEST);
     }
+    let after = search.after.as_deref().map(photo_id).transpose()?;
+    if after.is_some() && search.offset != 0 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
     let mut photos = library
         .db
         .prepare(
             "SELECT id, title, mime FROM photos
          WHERE family_id = ?1 AND status = 'ready' AND instr(title, ?2) > 0
+           AND (?5 IS NULL OR (saved_at, id) < (
+               SELECT saved_at, id FROM photos
+               WHERE id = ?5 AND family_id = ?1 AND status = 'ready' AND instr(title, ?2) > 0
+           ))
          ORDER BY saved_at DESC, id DESC LIMIT ?3 OFFSET ?4",
         )
         .bind(&[
@@ -133,6 +142,7 @@ async fn list_photos(
             q.into(),
             JsValue::from((PAGE_SIZE + 1) as u32),
             JsValue::from(search.offset),
+            after.map_or(JsValue::NULL, |id| id.into()),
         ])
         .map_err(internal)?
         .all()

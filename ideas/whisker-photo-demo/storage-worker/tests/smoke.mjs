@@ -176,7 +176,23 @@ async function verify(owner) {
   assert.deepEqual(JSON.parse(rows.find(row => row.id === originalId).exif_json), exif);
   assert.deepEqual(JSON.parse(rows.find(row => row.id === avifId).exif_json), exif);
 
-  console.log('PASS: Exif D1 persistence, metadata retry binding, and GPS rejection.');
+  const prefix = '10000000-0000-4000-8000-0000000000';
+  d1('execute', 'DB', '--command', `WITH RECURSIVE n(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM n WHERE i < 51)
+    INSERT INTO photos(id, family_id, uploader_id, title, mime, bytes, sha256, storage_mode, status, saved_at)
+    SELECT '${prefix}' || printf('%02d', i), 'test-family', 'test-owner', 'cursor fixture', 'image/jpeg', 1,
+      'fixture', 'original', 'ready', '2025-01-01 00:00:00' FROM n`);
+  const page1 = (await request(`${api}?q=cursor`, owner, 200)).json();
+  assert.equal(page1.photos.length, 50);
+  assert.equal(page1.more, true);
+  const after = page1.photos.at(-1).id;
+  d1('execute', 'DB', '--command', `INSERT INTO photos(id, family_id, uploader_id, title, mime, bytes, sha256, storage_mode, status, saved_at)
+    SELECT '${prefix}52', family_id, uploader_id, title, mime, bytes, sha256, storage_mode, status,
+      '2025-01-02 00:00:00' FROM photos WHERE id = '${after}'`);
+  const page2 = (await request(`${api}?q=cursor&after=${after}`, owner, 200)).json();
+  assert.deepEqual(page2.photos.map(({ id }) => id), [`${prefix}01`, `${prefix}00`]);
+  assert.equal(page2.more, false);
+  await request(`${api}?q=cursor&after=${after}&offset=50`, owner, 400);
+  console.log('PASS: Exif D1 persistence, metadata retry binding, GPS rejection, and cursor pagination.');
   console.log('PASS: JWT, family authorization, private R2, original and AVIF bytes, ticket scope, revocation, and R2 budgets.');
   for (const [name, samples] of Object.entries(timings)) {
     samples.sort((a, b) => a - b);

@@ -13,9 +13,10 @@
   </head>
   <body>
     <div id="whisker-root"></div>
-    <input id="photo-file" type="file" accept="image/*,.heic,.heif,.heics,.heifs,.dng" hidden>
+    <input id="photo-file" type="file" multiple accept="image/*,.heic,.heif,.heics,.heifs,.dng" hidden>
     <script type="module">
       import "./photo-upload.js";
+      import "./photo-library.js";
       import init from "./pkg/remio_whisker_photo_demo.js";
       await init();
     </script>

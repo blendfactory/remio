@@ -1,4 +1,4 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 use whisker::prelude::*;
@@ -6,31 +6,17 @@ use whisker::prelude::*;
 #[wasm_bindgen]
 extern "C" {
     #[wasm_bindgen(catch, js_name = remioListPhotos)]
-    async fn list_photos(query: String, offset: u32) -> Result<JsValue, JsValue>;
-
-    #[wasm_bindgen(catch, js_name = remioPreviewPhoto)]
-    async fn preview_photo(id: String, download: bool) -> Result<JsValue, JsValue>;
-
-    #[wasm_bindgen(js_name = remioOpenPhoto)]
-    fn open_photo(url: &str);
+    async fn list_photos(query: String, after: String) -> Result<JsValue, JsValue>;
 }
 
-const PAGE_SIZE: u32 = 50;
-
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct Photo {
     pub id: String,
-    pub title: String,
+    title: String,
     mime: String,
 }
 
-impl Photo {
-    pub fn raw(&self) -> bool {
-        self.mime == "image/x-adobe-dng"
-    }
-}
-
-#[derive(Clone, Default, Deserialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 pub struct Page {
     pub photos: Vec<Photo>,
     pub more: bool,
@@ -39,114 +25,149 @@ pub struct Page {
 #[derive(Clone, Copy)]
 pub struct Library {
     pub page: RwSignal<Page>,
-    pub offset: RwSignal<u32>,
     pub notice: RwSignal<String>,
+    pub loading: RwSignal<bool>,
+    pub failed: RwSignal<bool>,
+    pub selected: RwSignal<Option<usize>>,
+    pub columns: RwSignal<u8>,
+    pub revision: RwSignal<u32>,
     query: RwSignal<String>,
-    generation: RwSignal<u32>,
+    pending_next: RwSignal<bool>,
+    refresh_after_detail: RwSignal<bool>,
 }
 
 impl Library {
     pub fn new() -> Self {
         Self {
             page: signal(Page::default()),
-            offset: signal(0),
             notice: signal(String::new()),
+            loading: signal(false),
+            failed: signal(false),
+            selected: signal(None),
+            columns: signal(3),
+            revision: signal(0),
             query: signal(String::new()),
-            generation: signal(0),
+            pending_next: signal(false),
+            refresh_after_detail: signal(false),
         }
     }
 
-    pub fn load(self, query: String, offset: u32) {
-        let Some(dispatcher) = whisker::runtime_dispatcher() else {
-            return;
-        };
-        let generation = self.generation.get_untracked().wrapping_add(1);
-        self.generation.set(generation);
-        self.offset.set(offset);
-        self.query.set(query.clone());
+    pub fn refresh(self) {
+        if self.selected.get_untracked().is_some() {
+            self.refresh_after_detail.set(true);
+        } else {
+            self.search(self.query.get_untracked());
+        }
+    }
+
+    pub fn search(self, query: String) {
+        self.revision
+            .set(self.revision.get_untracked().wrapping_add(1));
+        self.query.set(query);
+        self.refresh_after_detail.set(false);
+        self.selected.set(None);
+        self.pending_next.set(false);
         self.page.set(Page::default());
-        self.notice.set("読み込み中…".into());
-        spawn_local(async move {
-            let page = list_photos(query, offset).await.and_then(|json| {
-                serde_json::from_str(&json.as_string().unwrap_or_default())
-                    .map_err(|_| JsValue::from_str("写真一覧を読み込めませんでした。"))
-            });
-            dispatcher.post(move || {
-                if self.generation.get_untracked() != generation {
-                    return;
-                }
-                match page {
-                    Ok(page) => {
-                        let page: Page = page;
-                        self.notice.set(if page.photos.is_empty() {
-                            "該当する写真がありません。".into()
-                        } else {
-                            String::new()
-                        });
-                        self.page.set(page);
-                    }
-                    Err(error) => self.notice.set(message(error)),
-                }
-            });
-        });
+        self.load();
+    }
+
+    pub fn retry(self) {
+        if self.failed.get_untracked() {
+            self.load();
+        }
+    }
+
+    pub fn more(self) {
+        if self.page.with(|page| page.more) && !self.loading.get_untracked() {
+            self.load();
+        }
+    }
+
+    pub fn select(self, id: &str) {
+        self.pending_next.set(false);
+        self.selected.set(
+            self.page
+                .with(|page| page.photos.iter().position(|p| p.id == id)),
+        );
+    }
+
+    pub fn close(self) {
+        self.pending_next.set(false);
+        self.selected.set(None);
+        if self.refresh_after_detail.get_untracked() {
+            self.refresh();
+        }
     }
 
     pub fn step(self, forward: bool) {
-        let offset = self.offset.get_untracked();
-        let next = if forward {
-            offset.saturating_add(PAGE_SIZE)
-        } else {
-            offset.saturating_sub(PAGE_SIZE)
+        let Some(index) = self.selected.get_untracked() else {
+            return;
         };
-        self.load(self.query.get_untracked(), next);
-    }
-}
-
-pub fn preview(
-    photo: Photo,
-    selected: RwSignal<Option<Photo>>,
-    source: RwSignal<String>,
-    error: RwSignal<String>,
-) {
-    if !photo.raw() {
-        request_url(photo.id, selected, error, false, move |url| source.set(url));
-    }
-}
-
-pub fn open(photo: Photo, selected: RwSignal<Option<Photo>>, error: RwSignal<String>) {
-    request_url(photo.id, selected, error, true, |url| open_photo(&url));
-}
-
-fn request_url(
-    id: String,
-    selected: RwSignal<Option<Photo>>,
-    error: RwSignal<String>,
-    download: bool,
-    ready: impl FnOnce(String) + Send + 'static,
-) {
-    let Some(dispatcher) = whisker::runtime_dispatcher() else {
-        return;
-    };
-    spawn_local(async move {
-        let url = preview_photo(id.clone(), download)
-            .await
-            .and_then(|url| url.as_string().ok_or(JsValue::UNDEFINED))
-            .map_err(message);
-        dispatcher.post(move || {
-            if selected.with(|current| current.as_ref().is_some_and(|p| p.id == id)) {
-                match url {
-                    Ok(url) => ready(url),
-                    Err(message) => error.set(message),
-                }
+        self.pending_next.set(false);
+        if !forward {
+            if let Some(previous) = index.checked_sub(1) {
+                self.selected.set(Some(previous));
             }
-        });
-    });
-}
+        } else if self.page.with(|page| index + 1 < page.photos.len()) {
+            self.selected.set(Some(index + 1));
+        } else if self.page.with(|page| page.more) {
+            self.pending_next.set(true);
+            self.more();
+        }
+    }
 
-fn message(error: JsValue) -> String {
-    error
-        .dyn_into::<js_sys::Error>()
-        .ok()
-        .map(|error| String::from(error.message()))
-        .unwrap_or_else(|| "写真を読み込めませんでした。".into())
+    fn load(self) {
+        let Some(dispatcher) = whisker::runtime_dispatcher() else {
+            return;
+        };
+        let revision = self.revision.get_untracked();
+        let query = self.query.get_untracked();
+        let after = self
+            .page
+            .with(|page| page.photos.last().map(|p| p.id.clone()).unwrap_or_default());
+        self.loading.set(true);
+        self.failed.set(false);
+        self.notice.set("読み込み中…".into());
+        spawn_local(async move {
+            let result = list_photos(query, after)
+                .await
+                .map_err(|e| crate::message(e, "写真一覧を読み込めませんでした。"))
+                .and_then(|json| {
+                    serde_json::from_str::<Page>(&json.as_string().unwrap_or_default())
+                        .map_err(|_| "写真一覧を読み込めませんでした。".to_string())
+                });
+            dispatcher.post(move || {
+                if self.revision.get_untracked() != revision {
+                    return;
+                }
+                self.loading.set(false);
+                match result {
+                    Ok(page) => {
+                        self.page.update(|current| {
+                            current.photos.extend(page.photos);
+                            current.more = page.more;
+                        });
+                        if self.pending_next.get_untracked() {
+                            if let Some(index) = self.selected.get_untracked() {
+                                if self.page.with(|page| index + 1 < page.photos.len()) {
+                                    self.selected.set(Some(index + 1));
+                                }
+                            }
+                            self.pending_next.set(false);
+                        }
+                        self.notice
+                            .set(if self.page.with(|page| page.photos.is_empty()) {
+                                "該当する写真がありません。".into()
+                            } else {
+                                String::new()
+                            });
+                    }
+                    Err(error) => {
+                        self.notice.set(error);
+                        self.failed.set(true);
+                    }
+                }
+            });
+        });
+    }
 }

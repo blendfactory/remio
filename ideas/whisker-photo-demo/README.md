@@ -4,17 +4,17 @@ Whisker の写真 UI を、Cloudflare Workers 上の Axum API、D1 の写真情�
 
 ## 写真の保存
 
-| iPhone の写真 | 原本保存 | 端末内 AVIF 変換 |
-| --- | --- | --- |
-| HEIC／HEIF、JPEG、PNG の対応する静止画 | 最大 20 MiB | 最大 2,400 万画素 |
-| HDR、深度情報、連続画像などを検出した HEIC／HEIF | 最大 20 MiB | 原本保存のみ |
-| Apple ProRAW（DNG） | 最大 90 MiB | 原本保存のみ |
+端末で最大50件を選択し、「まとめて変換・保存」で一括実行できます。JPEG、PNG、WebP、GIF、AVIF、HEIC／HEIF は1件20 MiBまで、Apple ProRAW（DNG）は90 MiBまでです。アプリは1件ずつ変換・送信し、変換中、アップロード中、保存結果を表示します。原本の選択待ちが複数あればまとめて原本に切り替えられます。失敗した写真は同じ保存 ID、メタデータ、バイト列で再試行します。
 
-原本と変換結果を比較し、AVIF が小さくなった場合に AVIF だけを選んで保存できます。この場合、AVIF が保存ファイルになり、原本は送信されません。変換は端末内の Rust／WebAssembly で行い、画素数を維持した sRGB に変換します。埋め込み撮影情報は引き継ぎません。DNG はダウンロードで取得できます。Live Photo は静止画だけを扱います。
+対応する JPEG、HEIC／HEIF、PNG は、端末上で縦横比を維持して長辺 1,024 px まで縮小し、可逆 AVIF に変換します。1,024 px 以下の写真は拡大しません。縮小後の画素を復号結果と照合します。原本より小さくなった場合は、AVIF だけを既定で保存します。「可逆 AVIF と比較」で容量とプレビューを確認でき、「原本を保存」を選ぶと元のバイト列を保存します。AVIF の方が大きいか、変換に対応していない場合は、原本を選択してから保存します。AVIF だけを保存した写真から元のファイルを取り出すことはできません。
+
+HEIC／HEIF と JPEG の対応する ISO 21496-1 HDR ゲインマップは主画像に合わせて縮小し、画素と適用パラメーターを AVIF に保持します。対応する 8-bit YUV 4:2:0 の HEIC グリッドと白黒ゲインマップは、RGB に変換せず YUV のまま処理します。その他の対応画像には従来の変換処理を使います。変換できないゲインマップ、深度情報、連続画像などを含む写真は原本として保存できます。DNG は原本として保存・ダウンロードできます。保存形式の決定と実測値は [ADR-0008](../../docs/adr/0008-use-lossless-avif-for-photo-storage.md) を参照してください。
+
+変換前のファイルから読み取れたカメラメーカー・機種、撮影日時（Exif の現地時刻）、向き、ISO を D1 に保存します。DB は位置情報、MakerNote、Exif の原文を受け取りません。保存したファイル自体には位置情報などが残ることがあります。既存の写真と、読み取れる Exif がない写真は DB の Exif 欄が空になります。
 
 API は有効な Access application JWT の署名、発行元、対象アプリ、有効期間を検証します。D1 の `access_identities` で `iss` と `sub` を既存の User に解決し、対象 Family の有効なメンバーであることを確認します。所有 Family と実際のアップロード者はサーバーで記録します。R2 に保存してチェックサムを確認した写真だけが一覧に表示されます。同じ保存 ID と同じ内容で再試行できます。
 
-一覧はファイル名の部分一致で検索します。1 ページは最大 50 件です。プレビュー URL は発行から 60 秒間有効で、発行を依頼したユーザーのセッションで使えます。取得時にも Access の認証と現在の家族権限を確認します。写真は同じ Worker 経由で配信します。保存前の判定は形式のシグネチャ、容量、チェックサムまでです。保存後の専用サムネイル生成とメディアの詳細検査は今後の作業です。
+一覧はファイル名の部分一致で検索します。ピンチまたは列数ボタンで 1／3／5／15 列に切り替えます。写真をタップすると詳細が開き、スマートフォンでは画面全体に表示します。左右のスワイプ、矢印キー、前後のボタンで隣の写真に移動できます。下にスワイプすると現在の写真の位置へ戻ります。ピンチやダブルタップ、拡大ボタンで写真を拡大し、拡大中はドラッグで表示範囲を移動できます。動きを減らす端末設定では遷移アニメーションを省きます。1 ページは最大 50 件です。一覧の末尾に近づいたときや、詳細の最後から次へ進んだときに次ページを読み込みます。プレビュー URL は発行から 60 秒間有効で、発行を依頼したユーザーのセッションで使えます。取得時にも Access の認証と現在の家族権限を確認します。写真は同じ Worker 経由で配信します。保存前の判定は形式のシグネチャ、容量、チェックサムまでです。一覧は画面に近い写真を読み込み、ブラウザで縮小表示します。専用サムネイルの配信とメディアの詳細検査は今後の作業です。
 
 ## ローカル検証
 
@@ -26,6 +26,8 @@ cargo install wasm-bindgen-cli --version 0.2.127 --locked
 cargo build --locked --release --target wasm32-unknown-unknown
 wasm-bindgen --target web --out-dir web/pkg \
     target/wasm32-unknown-unknown/release/remio_whisker_photo_demo.wasm
+sh stage-avif-codec.sh
+WASI_SDK_PATH=/path/to/wasi-sdk-27 sh build-yuv-avif.sh
 
 cd storage-worker
 cargo install worker-build --version 0.8.7 --locked
@@ -33,9 +35,18 @@ worker-build --release --no-opt --out-dir build-local . --locked --features loca
 npx --package=wrangler@4.171.0 -- node tests/smoke.mjs
 ```
 
-テストはループバックの Wrangler と一時 D1／R2 を使います。生成した RSA 鍵で署名した架空の Access トークンで、有効な家族メンバー2人、未登録ユーザー、別家族ユーザー、無効ユーザーを検証します。JPEG 原本と AVIF の R2 往復、許可されない保存・閲覧、破損したアップロード後の再試行、プレビュー URL の改変と権限取り消しも確認します。付属の JPEG は [Lorem Picsum](https://picsum.photos/) のサンプルです。
+テストはループバックの Wrangler と一時 D1／R2 を使います。生成した RSA 鍵で署名した架空の Access トークンで、有効な家族メンバー2人、未登録ユーザー、別家族ユーザー、無効ユーザーを検証します。JPEG 原本と AVIF の R2 往復、許可されない保存・閲覧、破損したアップロード後の再試行、プレビュー URL の改変と権限取り消しも確認します。アップロードには合成画像を使用します。
 
 ブラウザ確認用に `node tests/smoke.mjs --serve` を使うと、Worker の URL と一時的な HTTP ヘッダーファイルのパスが表示されます。ブラウザのテストクライアントで、そのファイルにある `Cf-Access-Jwt-Assertion` を表示されたループバック URL へのリクエストに付けます。架空の発行元と公開鍵は `local-fixtures` ビルドのループバックでだけ利用できます。
+
+ネットワークを使わない検証は、配置済みの WebAssembly、Node.js、ImageMagick がある環境で実行できます。
+
+```sh
+node --test tests/*.test.mjs
+cargo test --offline --locked --manifest-path storage-worker/Cargo.toml --features local-fixtures
+```
+
+UI のビルドとコーデックの配置には Node.js や npm は不要です。YUV AVIF コーデックのビルドには CMake と WASI SDK 27 を使います。`build-yuv-avif.sh` は固定した libaom／libavif のソースの SHA-256 を照合し、WebAssembly とライセンスを `web/pkg/avif/` に配置します。取得済みのソースは `AOM_ARCHIVE` と `LIBAVIF_ARCHIVE` で指定できます。`stage-avif-codec.sh` は固定バージョンの配布物の SHA-512 を照合します。テストでは AVIF の画素の可逆性、YUV の HDR ゲインマップ付き出力、JPEG の ICC プロファイル、圧縮できた場合の既定保存、原本保存の選択、Exif と再試行時の送信内容を確認します。
 
 ## クラウドでの確認に必要な作業
 

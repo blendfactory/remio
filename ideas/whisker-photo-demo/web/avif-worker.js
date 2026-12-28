@@ -1,91 +1,140 @@
-import init, { decode_heif, encode_avif } from './pkg/remio_whisker_photo_demo.js';
+import { extractTiff, jpegGainMap, rasterInput, readExif } from './photo-processing.js';
 
-const maxPixels = 24_000_000;
-const unsupported = 'この形式は最適化の対象外です。元の写真を保存できます。';
+const maxPixels = 50_000_000;
+const maxEdge = 1024;
+const isHeif = type => type === 'image/heic' || type === 'image/heif';
+const canConvert = type => isHeif(type) || type === 'image/jpeg' || type === 'image/png';
+let heifModule;
 
-function imageDimensions(bytes, type) {
-  const data = new DataView(bytes.buffer);
-  const tag = (index) => String.fromCharCode(...bytes.subarray(index, index + 4));
-  if (type === 'image/png' && bytes.length >= 33 && data.getUint32(0) === 0x89504e47 && tag(12) === 'IHDR') {
-    if (bytes[24] > 8) throw new Error(unsupported);
-    for (let offset = 8; offset + 12 <= bytes.length;) {
-      const length = data.getUint32(offset);
-      const chunk = tag(offset + 4);
-      if (['acTL', 'cICP', 'mDCv', 'cLLi'].includes(chunk)) throw new Error(unsupported);
-      offset += length + 12;
-    }
-    return [data.getUint32(16), data.getUint32(20)];
-  }
-  if (type === 'image/jpeg' && bytes[0] === 0xff && bytes[1] === 0xd8) {
-    let dimensions;
-    for (let offset = 2; offset + 4 <= bytes.length && bytes[offset] === 0xff;) {
-      const marker = bytes[offset + 1];
-      if (marker === 0xff) { offset++; continue; }
-      if (marker === 0xda || marker === 0xd9) break;
-      const length = data.getUint16(offset + 2);
-      if (length < 2 || offset + 2 + length > bytes.length) break;
-      if (marker === 0xe2 && tag(offset + 4) === 'MPF\0') throw new Error(unsupported);
-      if ([0xc0, 0xc1, 0xc2].includes(marker) && length >= 8 && bytes[offset + 4] === 8) {
-        dimensions = [data.getUint16(offset + 7), data.getUint16(offset + 5)];
-      }
-      offset += 2 + length;
-    }
-    if (dimensions) return dimensions;
-  }
-  throw new Error(unsupported);
+async function heif() {
+  heifModule ??= import('./pkg/remio_whisker_photo_demo.js').then(async module => {
+    await module.default();
+    return module;
+  });
+  return heifModule;
 }
 
-async function optimizeRaster(file, bytes) {
-  const [width, height] = imageDimensions(bytes, file.type);
-  if (!width || !height || width * height > maxPixels) {
-    throw new Error('最適化は2,400万画素までです。元の写真を保存できます。');
-  }
-  await init();
-  const image = await createImageBitmap(file, { imageOrientation: 'from-image' });
-  const canvas = new OffscreenCanvas(image.width, image.height);
-  const context = canvas.getContext('2d', { colorSpace: 'srgb' });
+async function readRaster(file, bytes, hasGainMap = false, dimensions) {
+  const { size: [width, height], parts, color } = rasterInput(bytes, file.type, hasGainMap);
+  if (!width || !height || width * height > maxPixels) throw new Error('Unsupported raster size');
+  const source = parts ? new Blob(parts, { type: file.type }) : file;
+  const bitmap = await createImageBitmap(source, { imageOrientation: 'from-image', colorSpaceConversion: 'none' });
   try {
-    context.drawImage(image, 0, 0);
+    const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
+    const width = dimensions?.width ?? Math.max(1, Math.round(bitmap.width * scale));
+    const height = dimensions?.height ?? Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = new OffscreenCanvas(width, height);
+    const context = canvas.getContext('2d', { colorSpace: 'srgb', willReadFrequently: true });
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(bitmap, 0, 0, width, height);
+    const image = context.getImageData(0, 0, width, height);
+    if (file.type === 'image/png' && image.data.some((value, i) => i % 4 === 3 && value !== 255)) {
+      throw new Error('Canvas cannot preserve RGB samples under transparency');
+    }
+    return { data: image.data, width: image.width, height: image.height, bitDepth: 8, color, sourceWidth: bitmap.width, sourceHeight: bitmap.height };
   } finally {
-    image.close();
+    bitmap.close();
   }
-  const rgba = context.getImageData(0, 0, canvas.width, canvas.height).data;
-  return encode_avif(new Uint8Array(rgba.buffer), canvas.width, canvas.height);
 }
 
-self.onmessage = async ({ data: file }) => {
-  let preview;
-  try {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    let avif;
-    if (file.type === 'image/heic' || file.type === 'image/heif') {
-      await init();
-      const decoded = decode_heif(bytes);
-      try {
-        const native = await createImageBitmap(file).catch(() => null);
-        if (native) {
-          native.close();
-        } else {
-          const canvas = new OffscreenCanvas(decoded.width(), decoded.height());
-          const pixels = new Uint8ClampedArray(decoded.rgba().buffer);
-          canvas.getContext('2d', { colorSpace: 'srgb' })
-            .putImageData(new ImageData(pixels, canvas.width, canvas.height), 0, 0);
-          preview = await canvas.convertToBlob({ type: 'image/png' });
-        }
-        avif = decoded.avif();
-      } finally {
-        decoded.free();
-      }
-    } else {
-      avif = await optimizeRaster(file, bytes);
-    }
-    if (avif.byteLength >= file.size) throw new Error('元の写真の方が小さいため、AVIF 版は作成しません。');
-    const blob = new Blob([avif], { type: 'image/avif' });
-    const image = await createImageBitmap(blob);
-    image.close();
-    self.postMessage({ blob, preview });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : typeof error === 'string' ? error : 'AVIF に変換できませんでした。';
-    self.postMessage({ error: message, preview });
+async function readJpeg(file, bytes) {
+  const hdr = jpegGainMap(bytes);
+  if (!hdr) return readRaster(file, bytes);
+  if (!(hdr.metadata[5] & 0x40) || !(await heif()).iso_gain_metadata(hdr.metadata)) {
+    throw new Error('Unsupported ISO JPEG gain map parameters');
   }
+  if ([hdr.base, hdr.gain].some(part => (readExif(extractTiff(part, file.type)).orientation ?? 1) !== 1)) {
+    throw new Error('Unsupported JPEG gain map orientation');
+  }
+  const base = await readRaster(new Blob([hdr.base], { type: file.type }), hdr.base, true);
+  const { size } = rasterInput(hdr.gain, file.type, true);
+  const dimensions = {
+    width: Math.max(1, Math.round(size[0] * base.width / base.sourceWidth)),
+    height: Math.max(1, Math.round(size[1] * base.height / base.sourceHeight)),
+  };
+  const gain = await readRaster(new Blob([hdr.gain], { type: file.type }), hdr.gain, true, dimensions);
+  if (gain.color) throw new Error('Unsupported JPEG gain map color profile');
+  base.gain = {
+    ...gain,
+    metadata: hdr.metadata,
+    alternateColor: base.color ?? new Uint8Array([110, 99, 108, 120, 0, 1, 0, 13, 0, 2, 128]),
+  };
+  return base;
+}
+
+async function readHeif(bytes) {
+  const decoded = (await heif()).decode_heif(bytes);
+  try {
+    const bitDepth = decoded.bit_depth();
+    const samples = decoded.rgba();
+    const image = {
+      data: bitDepth === 8 ? Uint8Array.from(samples) : samples,
+      width: decoded.width(), height: decoded.height(), bitDepth, color: decoded.color(),
+    };
+    if (decoded.gain_width()) {
+      const depth = decoded.gain_depth();
+      const gainSamples = decoded.gain_rgba();
+      image.gain = {
+        data: depth === 8 ? Uint8Array.from(gainSamples) : gainSamples,
+        width: decoded.gain_width(), height: decoded.gain_height(), bitDepth: depth,
+        metadata: decoded.gain_metadata(), alternateColor: decoded.alternate_color(),
+      };
+    }
+    return image;
+  } finally {
+    decoded.free();
+  }
+}
+
+async function makeAvif(file, bytes) {
+  if (isHeif(file.type)) {
+    try {
+      const planes = (await heif()).decode_heif_yuv(bytes);
+      if (planes.length) {
+        const { encodeYuvAvif } = await import('./yuv-avif.js');
+        const encoded = await encodeYuvAvif(planes);
+        if (encoded.byteLength < file.size) return encoded;
+      }
+    } catch {
+      // Unsupported layouts and unavailable YUV codecs still use the existing path.
+    }
+  }
+
+  const image = isHeif(file.type) ? await readHeif(bytes)
+    : file.type === 'image/jpeg' ? await readJpeg(file, bytes) : await readRaster(file, bytes);
+  const { openAvifCodec, withAvifColor, withAvifGainMap } = await import('./lossless-avif.js');
+  const codec = await openAvifCodec();
+  let output = codec.encode(image);
+  if (image.color) output = withAvifColor(output, image.color);
+  if (image.gain) {
+    output = withAvifGainMap(output, codec.encode(image.gain), image.gain.metadata, image.gain.alternateColor);
+  }
+  return output;
+}
+
+self.onmessage = async ({ data: { file, allowAvif } }) => {
+  let exif = {};
+  let blob = file;
+  let reason = '';
+  try {
+    const source = file.type === 'image/x-adobe-dng' ? file.slice(0, 256 * 1024) : file;
+    const bytes = new Uint8Array(await source.arrayBuffer());
+    let tiff = extractTiff(bytes, file.type);
+    if (/^image\/(heic|heif|avif)(-sequence)?$/.test(file.type)) {
+      tiff = (await heif()).container_exif(bytes);
+    }
+    exif = readExif(tiff);
+    self.postMessage({ exif });
+    if (allowAvif && canConvert(file.type)) {
+      const output = await makeAvif(file, bytes);
+      if (output.byteLength < file.size) {
+        blob = new Blob([output], { type: 'image/avif' });
+      } else {
+        reason = 'AVIF が原本より小さくなりませんでした。原本を保存するか選んでください。';
+      }
+    }
+  } catch {
+    if (allowAvif && canConvert(file.type)) reason = '可逆 AVIF を作成できませんでした。原本を保存するか選んでください。';
+  }
+  self.postMessage({ blob, exif, reason });
 };

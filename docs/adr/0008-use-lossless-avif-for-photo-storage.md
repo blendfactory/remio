@@ -1,6 +1,6 @@
 # ADR-0008: Use lossless AVIF for photo storage
 
-- Status: Accepted
+- Status: Superseded by [ADR-0009](0009-store-new-photos-only-as-lossless-avif.md)
 - Date: 2026-12-27
 - Deciders: project owner
 

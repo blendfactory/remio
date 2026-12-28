@@ -49,7 +49,7 @@ Use Cloudflare D1 on Workers Free for Phase 0, with a Worker binding and version
 
 Use private Cloudflare R2 Standard for Phase 0 stored photos and preview derivatives. Keep public bucket endpoints disabled and issue short-lived preview URLs after Asset authorization. Use the Asia-Pacific location hint. Japan remains preferred where available. Phase 0 does not require photo storage to be pinned to Japan. See [ADR-0006](adr/0006-use-private-r2-for-private-experiment-photos.md).
 
-For Phase 0 photo uploads, resize supported photos on the device to at most 1,024 pixels on the long edge and store lossless AVIF in R2 by default when it is smaller than the input. Resize supported ISO HDR gain maps with the photo and keep their rendering parameters in the AVIF. Store the input file when the User selects original storage. Read supported image metadata before conversion and persist it in D1. See [MED-01](requirements.md#mvp-functional-requirements) and [ADR-0008](adr/0008-use-lossless-avif-for-photo-storage.md).
+For new Phase 0 uploads, resize supported photos on the device to at most 1,024 pixels on the long edge and store lossless AVIF in R2 regardless of the size difference. Resize supported ISO HDR gain maps with the photo and keep their rendering parameters in the AVIF. Store the original-resolution depth map as an auxiliary image with its supported metadata. Skip upload when conversion cannot preserve the required information. Read supported Exif before conversion and persist it in D1. See [MED-01](requirements.md#mvp-functional-requirements) and [ADR-0009](adr/0009-store-new-photos-only-as-lossless-avif.md).
 
 ### Executable specifications
 

@@ -10,5 +10,6 @@ ADRs capture consequential decisions and their tradeoffs. Status values are Prop
 - [ADR-0006: Store private experiment photos in private Cloudflare R2](0006-use-private-r2-for-private-experiment-photos.md)
 - [ADR-0007: Link Cloudflare Access identities to Remio Users](0007-link-cloudflare-access-identities-to-remio-users.md)
 - [ADR-0008: Use lossless AVIF for photo storage](0008-use-lossless-avif-for-photo-storage.md)
+- [ADR-0009: Store new photos only as lossless AVIF](0009-store-new-photos-only-as-lossless-avif.md)
 
 Copy `template.md`, use the next unused sequential number, and link superseding records rather than rewriting accepted history.

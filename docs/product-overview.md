@@ -14,7 +14,7 @@ Family content is fragmented across phones, cloud drives, chat apps, paper notic
 2. **Ownership before sharing:** every Asset belongs to exactly one owning Family; record its uploader separately and grant access explicitly.
 3. **Consent at every boundary:** Family membership, Family connections, and Asset sharing are affirmative actions.
 4. **AI with provenance:** label derived output, retain its source, and support correction.
-5. **Photo storage keeps files compact:** resize photos to at most 1,024 pixels on the long edge and save the resized pixels as lossless AVIF by default when it is smaller than the input. Users choose whether to save the original file, which Remio retains byte for byte when saved.
+5. **Photo storage uses lossless AVIF:** resize the primary image to at most 1,024 pixels on the long edge and save the resized pixels as lossless AVIF, including when the file grows. Preserve supported HDR and depth information.
 6. **Inclusive families:** do not encode one household structure as the only family structure.
 
 ## Glossary

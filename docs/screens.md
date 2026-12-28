@@ -38,7 +38,7 @@ Authenticated
 
 1. Choose files and the owning Family.
 2. Confirm the owning Family; Remio records the signed-in User as uploader separately.
-3. For supported photos, show the smaller lossless AVIF as the default and offer a preview and size comparison. Explain the 1,024-pixel long-edge limit before saving. Let the User choose to save the original. If there is no smaller lossless AVIF, ask for that choice before uploading the original.
+3. Offer a preview and size comparison for the lossless AVIF. Explain the 1,024-pixel long-edge limit. Show the reason for each photo that cannot be converted and continue saving the photos that can.
 4. Convert and upload the selected photos in one batch. Show per-photo processing and upload states and let users retry failed uploads.
 5. Show quarantine and processing states until the upload is accepted.
 6. Make the accepted Asset visible and progressively add preview, OCR or transcript, and semantic search.

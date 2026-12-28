@@ -51,7 +51,7 @@ Effective access is calculated from actor, the Asset's owning Family, active mem
 - A User may belong to multiple Families.
 - A Family has one or more Bosses, may have multiple Bosses, and has only Boss and Member roles; there is no Guest role.
 - An Asset has exactly one owning Family and separately records the User who uploaded it.
-- A saved photo references the retained file. Its original reference is present only when the User has saved the original. Supported image metadata comes from the input before conversion.
+- A newly saved Phase 0 photo references its lossless AVIF. The original reference may exist for photos saved under an earlier policy. Supported image metadata comes from the input before conversion.
 - A Member cannot delete an Asset. Only a Boss of its owning Family can delete it.
 - Sharing is granted to a connected Family per Asset. The recipient has view-only access and cannot reshare it.
 - A bulk sharing operation freezes an explicit Asset selection and creates or revokes grants for each Asset; it does not create a dynamic collection-level grant.

@@ -21,7 +21,9 @@ const point = event => ({ x: event.clientX, y: event.clientY });
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const midpoint = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 
-export function photoGestures(media, frame, { track, slideGap, imageBounds, canNavigate, hasNeighbor, action, zoomChanged }) {
+export function photoGestures(media, frame, {
+  track, slideGap, imageBounds, canNavigate, hasNeighbor, action, zoomChanged, swipeProgress,
+}) {
   const fingers = new Map();
   const neutral = { scale: 1, x: 0, y: 0 };
   let zoom = neutral;
@@ -61,6 +63,7 @@ export function photoGestures(media, frame, { track, slideGap, imageBounds, canN
     const layer = drag.horizontal ? track : frame;
     const from = layer.style.transform;
     layer.style.transform = '';
+    if (drag.horizontal) swipeProgress(0, true);
     if (layer.animate && canAnimate()) {
       animation?.cancel();
       animation = layer.animate([{ transform: from }, { transform: 'none' }], {
@@ -139,6 +142,7 @@ export function photoGestures(media, frame, { track, slideGap, imageBounds, canN
     const y = horizontal ? 0 : dy * (dy > 0 ? .75 : .2);
     drag = { x, y, horizontal, width };
     (horizontal ? track : frame).style.transform = move(x, y);
+    if (horizontal) swipeProgress(-x / width);
   });
 
   function turnPage(direction) {
@@ -149,6 +153,7 @@ export function photoGestures(media, frame, { track, slideGap, imageBounds, canN
     }
     const left = direction === 'next' ? -1 : 1;
     const destination = move(left * drag.width, 0);
+    swipeProgress(-left, true);
     const turn = pageTurn = track.animate([
       { transform: track.style.transform },
       { transform: destination },

@@ -169,6 +169,7 @@ class PhotoLibrary extends HTMLElement {
       imageBounds: () => this.detailBounds(this.frame.firstElementChild),
       canNavigate: direction => this.canNavigate(direction),
       hasNeighbor: direction => Boolean(this.neighborPhoto(direction)),
+      swipeProgress: (progress, smooth) => this.followDetailSwipe(progress, smooth),
       action: direction => direction === 'close' ? this.action('close') : this.navigate(direction),
       zoomChanged: enlarged => {
         const zoom = this.get('zoom');
@@ -333,6 +334,7 @@ class PhotoLibrary extends HTMLElement {
     this.get('detail-notice').textContent = atEnd && (state.loading || state.failed) ? state.notice : '';
     if (photo?.id !== this.photo?.id) this.showDetail(photo);
     this.renderNeighbors();
+    if (this.stripScrubbing) this.positionScrubbedPhoto();
     this.loadNearEnd();
   }
 
@@ -479,7 +481,10 @@ class PhotoLibrary extends HTMLElement {
 
   renderFilmstrip({ page, selected }) {
     if (selected == null) {
+      this.stripTiles.get(this.stripSelection)?.removeAttribute('aria-current');
       this.stripSelection = null;
+      this.stripScrubbing = false;
+      this.get('filmstrip').removeAttribute('data-following');
       return;
     }
     const strip = this.get('filmstrip');
@@ -495,50 +500,144 @@ class PhotoLibrary extends HTMLElement {
       this.stripTiles.set(photo.id, button);
       if (photo.mime !== raw) this.observer.observe(button);
     }
+    const animate = this.stripSelection !== null;
     if (this.stripSelection === active) return;
+    this.stripTiles.get(this.stripSelection)?.removeAttribute('aria-current');
     this.stripSelection = active;
-    for (const [id, tile] of this.stripTiles) {
-      if (id === active) tile.setAttribute('aria-current', 'true');
-      else tile.removeAttribute('aria-current');
-    }
+    this.stripTiles.get(active).setAttribute('aria-current', 'true');
     requestAnimationFrame(() => {
-      if (this.stripSelection === active) this.centerFilmstrip();
+      if (this.stripSelection === active) this.centerFilmstrip(animate);
     });
   }
 
-  centerFilmstrip() {
+  filmstripOffset(tile) {
+    return tile.offsetLeft + (tile.offsetWidth - this.get('filmstrip').clientWidth) / 2;
+  }
+
+  centerFilmstrip(smooth = false) {
     const strip = this.get('filmstrip');
     const tile = this.stripTiles.get(this.stripSelection);
-    if (!tile || !this.dialog.open) return;
-    const center = strip.getBoundingClientRect().left + strip.clientWidth / 2;
-    strip.scrollLeft += tile.getBoundingClientRect().left + tile.offsetWidth / 2 - center;
+    if (!tile || !this.dialog.open || this.stripScrubbing) return;
+    strip.removeAttribute('data-following');
+    this.scrollFilmstrip(this.filmstripOffset(tile), smooth);
+  }
+
+  scrollFilmstrip(left, smooth) {
+    const strip = this.get('filmstrip');
+    if (Math.abs(left - strip.scrollLeft) < .5) return;
+    strip.scrollTo({
+      left, behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant',
+    });
+  }
+
+  followDetailSwipe(progress, smooth) {
+    const tile = this.stripTiles.get(this.stripSelection);
+    if (!tile || this.stripScrubbing) return;
+    const strip = this.get('filmstrip');
+    strip.toggleAttribute('data-following', progress !== 0);
+    const neighbor = progress < 0 ? tile.previousElementSibling : tile.nextElementSibling;
+    const start = this.filmstripOffset(tile);
+    const end = neighbor ? this.filmstripOffset(neighbor) : start;
+    this.scrollFilmstrip(start + (end - start) * Math.abs(progress), smooth);
   }
 
   selectFromFilmstrip(id) {
     this.gestures.interruptSwipe();
-    this.action('select', id);
+    if (this.stripScrubbing) this.finishFilmstripScroll(id);
+    else this.action('select', id);
+  }
+
+  filmstripPhotoAtCenter() {
+    const strip = this.get('filmstrip');
+    const first = strip.firstElementChild;
+    const second = first?.nextElementSibling;
+    if (!second) return first?.photo;
+    const start = this.filmstripOffset(first);
+    const step = second.offsetLeft - first.offsetLeft;
+    if (!step) return;
+    const index = Math.round((strip.scrollLeft - start) / step);
+    return strip.children[Math.max(0, Math.min(strip.children.length - 1, index))]?.photo;
+  }
+
+  positionScrubbedPhoto() {
+    const strip = this.get('filmstrip');
+    const tile = this.stripTiles.get(this.stripSelection);
+    const second = strip.firstElementChild?.nextElementSibling;
+    if (!tile || !second) return;
+    const step = second.offsetLeft - strip.firstElementChild.offsetLeft;
+    if (!step) return;
+    const fraction = (this.filmstripOffset(tile) - strip.scrollLeft) / step;
+    const width = this.media.clientWidth + parseFloat(getComputedStyle(this.track).getPropertyValue('--slide-gap'));
+    this.track.style.transform = `translate3d(${Math.max(-1, Math.min(1, fraction)) * width}px, 0, 0)`;
+  }
+
+  finishFilmstripScroll(id = this.filmstripPhotoAtCenter()?.id) {
+    if (!this.stripScrubbing) return;
+    this.stripScrubbing = false;
+    this.track.style.transform = '';
+    if (id && id !== this.stripSelection) {
+      this.action('select', id);
+      return;
+    }
+    this.centerFilmstrip();
+    const deferred = this.deferredDetail;
+    if (deferred) this.loadDetailImage(deferred.photo, deferred.request);
   }
 
   installFilmstripScroll() {
     const strip = this.get('filmstrip');
-    const settle = () => {
-      if (!this.dialog.open || !this.stripSelection) return;
-      const center = strip.getBoundingClientRect().left + strip.clientWidth / 2;
-      const nearest = [...this.stripTiles].reduce((best, [id, tile]) => {
-        const bounds = tile.getBoundingClientRect();
-        const distance = Math.abs(bounds.left + bounds.width / 2 - center);
-        return !best || distance < best.distance ? { id, distance } : best;
-      }, null);
-      if (nearest && nearest.id !== this.stripSelection) this.selectFromFilmstrip(nearest.id);
+    let frame, settling, pressed, moved;
+    const begin = () => {
+      if (this.stripScrubbing) return;
+      this.gestures.interruptSwipe();
+      strip.removeAttribute('data-following');
+      this.stripScrubbing = true;
+      moved = false;
     };
-    if ('onscrollend' in strip) strip.addEventListener('scrollend', settle);
-    else {
-      let settling;
-      strip.addEventListener('scroll', () => {
+    strip.addEventListener('pointerdown', () => { pressed = true; begin(); }, { passive: true });
+    strip.addEventListener('pointerup', () => {
+      pressed = false;
+      if (!moved) this.finishFilmstripScroll(this.stripSelection);
+    }, { passive: true });
+    strip.addEventListener('pointercancel', () => {
+      pressed = false;
+      if (!moved) {
         clearTimeout(settling);
-        settling = setTimeout(settle, 150);
-      }, { passive: true });
-    }
+        settling = setTimeout(() => {
+          settling = undefined;
+          if (!moved) this.finishFilmstripScroll(this.stripSelection);
+        }, 180);
+      }
+    }, { passive: true });
+    strip.addEventListener('wheel', () => {
+      begin();
+      clearTimeout(settling);
+      settling = setTimeout(() => this.finishFilmstripScroll(), 180);
+    }, { passive: true });
+    const nativeEnd = 'onscrollend' in strip;
+    strip.addEventListener('scroll', () => {
+      if (!this.stripScrubbing) return;
+      moved = true;
+      if (!frame) {
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          if (!this.stripScrubbing) return;
+          const photo = this.filmstripPhotoAtCenter();
+          if (photo && photo.id !== this.stripSelection) this.action('select', photo.id);
+          this.positionScrubbedPhoto();
+        });
+      }
+      if (!nativeEnd || settling !== undefined) {
+        clearTimeout(settling);
+        settling = setTimeout(() => {
+          settling = undefined;
+          if (!pressed) this.finishFilmstripScroll();
+        }, 180);
+      }
+    }, { passive: true });
+    strip.addEventListener('scrollend', () => {
+      if (!pressed) this.finishFilmstripScroll();
+    });
     new ResizeObserver(() => this.centerFilmstrip()).observe(strip);
   }
 
@@ -710,6 +809,7 @@ class PhotoLibrary extends HTMLElement {
   async showDetail(photo) {
     const request = ++this.imageRequest;
     this.photoLoad?.abort();
+    this.deferredDetail = null;
     if (this.photoUrl) URL.revokeObjectURL(this.photoUrl);
     this.photoUrl = this.photoFile = null;
     const previous = this.photo;
@@ -761,7 +861,7 @@ class PhotoLibrary extends HTMLElement {
     }
     if (photo.mime === raw) return;
     const tile = this.tiles.get(photo.id);
-    const thumbnail = tile?.querySelector('canvas');
+    const thumbnail = tile?.querySelector('canvas') ?? this.stripTiles.get(photo.id)?.querySelector('canvas');
     const ready = incoming instanceof HTMLImageElement ? incoming.naturalWidth : incoming?.width;
     const preview = ready ? incoming : thumbnail;
     if (preview) {
@@ -770,7 +870,7 @@ class PhotoLibrary extends HTMLElement {
     }
     if (entering && thumbnail) {
       this.transition(thumbnail, tile.getBoundingClientRect(), this.detailBounds(thumbnail));
-    } else if (!horizontal && previous && previous.id !== photo.id && this.frame.animate &&
+    } else if (!this.stripScrubbing && !horizontal && previous && previous.id !== photo.id && this.frame.animate &&
         !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       const before = this.state.page.photos.findIndex(item => item.id === previous.id);
       const index = this.state.selected;
@@ -779,6 +879,17 @@ class PhotoLibrary extends HTMLElement {
       this.frame.animate([{ translate: index >= before ? '12% 0' : '-12% 0', opacity: .6 },
         { translate: '0 0', opacity: 1 }], { duration: 170, easing: 'ease-out' });
     }
+    if (this.stripScrubbing && preview) {
+      this.deferredDetail = { photo, request };
+      return;
+    }
+    await this.loadDetailImage(photo, request);
+  }
+
+  async loadDetailImage(photo, request) {
+    this.deferredDetail = null;
+    const notice = this.get('media-notice');
+    const retry = this.get('retry-image');
     const image = new Image();
     image.alt = photo.title;
     image.draggable = false;

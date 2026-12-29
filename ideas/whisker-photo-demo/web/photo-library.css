@@ -21,17 +21,7 @@ main { max-width: 1280px; margin: auto; padding-bottom: calc(78px + env(safe-are
 .library-logo {
   display: block;
   width: min(148px, 100%);
-  aspect-ratio: 654 / 195;
-  overflow: hidden;
-  mix-blend-mode: multiply;
-}
-.library-logo img {
-  display: block;
-  width: 117.43%;
   height: auto;
-  /* Show the wordmark and house mark from the top of the artwork. */
-  transform: translate(-7.29%, -19.92%);
-  filter: brightness(1.055);
 }
 h2 { font-size: 18px; margin: 0; overflow-wrap: anywhere; }
 p { margin: 0; }

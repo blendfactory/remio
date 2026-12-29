@@ -1,6 +1,6 @@
 # Remio brand
 
-Remio adopts the wordmark and house mark from the [original brand artwork](../ideas/brand/logo-concept-01.png). Use the combined marks for the photo library title. The [Web export](../ideas/whisker-photo-demo/web/remio-brand.webp) retains the source artwork, and the title shows only the wordmark and house mark. Use “Remio” as the accessible name.
+Remio adopts the wordmark and house mark from the [original brand artwork](../ideas/brand/logo-concept-01.png). Use the [transparent Web export](../ideas/whisker-photo-demo/web/remio-brand.webp) of the combined marks for the photo library title. Use “Remio” as the accessible name.
 
 | Color | Hex | Role |
 | --- | --- | --- |

@@ -65,9 +65,7 @@ class PhotoLibrary extends HTMLElement {
       <div class="library-content">
         <main>
           <h1 class="library-title">
-            <span class="library-logo">
-              <img src="${new URL('./remio-brand.webp', import.meta.url)}" width="768" height="512" alt="Remio">
-            </span>
+            <img class="library-logo" src="${new URL('./remio-brand.webp', import.meta.url)}" width="654" height="195" alt="Remio">
           </h1>
           <button id="select-mode" class="liquid-glass-button" type="button" aria-pressed="false"><span class="glass-label">選択</span></button>
           <div class="grid"></div>

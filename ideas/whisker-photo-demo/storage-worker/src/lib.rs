@@ -148,11 +148,11 @@ async fn list_photos(
         .prepare(
             "SELECT id, title, mime FROM photos
          WHERE family_id = ?1 AND status = 'ready' AND instr(title, ?2) > 0
-           AND (?5 IS NULL OR (saved_at, id) < (
-               SELECT saved_at, id FROM photos
+           AND (?5 IS NULL OR (timeline_at, id) < (
+               SELECT timeline_at, id FROM photos
                WHERE id = ?5 AND family_id = ?1 AND status = 'ready' AND instr(title, ?2) > 0
            ))
-         ORDER BY saved_at DESC, id DESC LIMIT ?3 OFFSET ?4",
+         ORDER BY timeline_at DESC, id DESC LIMIT ?3 OFFSET ?4",
         )
         .bind(&[
             library.family.into(),

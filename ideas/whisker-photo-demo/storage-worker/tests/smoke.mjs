@@ -188,15 +188,22 @@ async function verify(owner) {
     INSERT INTO photos(id, family_id, uploader_id, title, mime, bytes, sha256, storage_mode, status, saved_at)
     SELECT '${prefix}' || printf('%02d', i), 'test-family', 'test-owner', 'cursor fixture', 'image/jpeg', 1,
       'fixture', 'original', 'ready', '2025-01-01 00:00:00' FROM n`);
+  d1('execute', 'DB', '--command', `UPDATE photos SET exif_json = CASE id
+    WHEN '${prefix}00' THEN '{"captured_at":"2025:01:01 08:00:00"}'
+    WHEN '${prefix}01' THEN '{"captured_at":"2024:12:31 20:00:00"}'
+    WHEN '${prefix}02' THEN '{"iso":320}'
+    END WHERE id IN ('${prefix}00', '${prefix}01', '${prefix}02')`);
   const page1 = (await request(`${api}?q=cursor`, owner, 200)).json();
   assert.equal(page1.photos.length, 50);
   assert.equal(page1.more, true);
+  assert.deepEqual(page1.photos.slice(0, 2).map(({ id }) => id), [`${prefix}00`, `${prefix}51`]);
   const after = page1.photos.at(-1).id;
+  assert.equal(after, `${prefix}03`);
   d1('execute', 'DB', '--command', `INSERT INTO photos(id, family_id, uploader_id, title, mime, bytes, sha256, storage_mode, status, saved_at)
     SELECT '${prefix}52', family_id, uploader_id, title, mime, bytes, sha256, storage_mode, status,
       '2025-01-02 00:00:00' FROM photos WHERE id = '${after}'`);
   const page2 = (await request(`${api}?q=cursor&after=${after}`, owner, 200)).json();
-  assert.deepEqual(page2.photos.map(({ id }) => id), [`${prefix}01`, `${prefix}00`]);
+  assert.deepEqual(page2.photos.map(({ id }) => id), [`${prefix}02`, `${prefix}01`]);
   assert.equal(page2.more, false);
   await request(`${api}?q=cursor&after=${after}&offset=50`, owner, 400);
   await request(`${api}/${randomUUID()}`, owner, 404, { method: 'DELETE' });
@@ -213,7 +220,7 @@ async function verify(owner) {
   assert.equal(deletion.status, 0, deletion.stderr);
   assert.deepEqual(JSON.parse(deletion.stdout)[0].results, [{ requested_by: 'test-owner', completed: 1, retained: 0 }]);
   console.log('PASS: private photo info, Boss-only deletion, idempotency, and audit.');
-  console.log('PASS: Exif D1 persistence, metadata retry binding, GPS rejection, and cursor pagination.');
+  console.log('PASS: Exif D1 persistence, metadata retry binding, GPS rejection, and capture-ordered cursor pagination.');
   console.log('PASS: JWT, family authorization, private R2, AVIF bytes and rejection of original uploads, ticket scope, revocation, and R2 budgets.');
   for (const [name, samples] of Object.entries(timings)) {
     samples.sort((a, b) => a - b);

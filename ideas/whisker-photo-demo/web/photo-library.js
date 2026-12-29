@@ -6,6 +6,17 @@ const steps = [1, 3, 5, 15];
 const raw = 'image/x-adobe-dng';
 const kilobytes = new Intl.NumberFormat('ja', { style: 'unit', unit: 'kilobyte', maximumFractionDigits: 0 });
 
+function photoLocation(id, url = new URL(location.href)) {
+  if (id) url.searchParams.set('photo', id);
+  else url.searchParams.delete('photo');
+  return url;
+}
+
+function photoLocationFromPage() {
+  const id = new URL(location.href).searchParams.get('photo');
+  return id ? { id } : null;
+}
+
 export function maxGalleryColumns(photoCount, width, height) {
   if (width <= 0 || height <= 0) return 3;
   const fillsHalf = columns => photoCount * width >= height * columns ** 2 / 2;
@@ -46,7 +57,7 @@ function showImage(image, url) {
       done(reject, new Error('画像の読み込みがタイムアウトしました。'));
     }, 20_000);
     image.onload = () => done(resolve);
-    image.onerror = () => done(reject, new Error('この画像を表示できません。「ファイルを開く」で取得できます。'));
+    image.onerror = () => done(reject, new Error('この画像を表示できません。「写真の情報」からファイルを開けます。'));
     image.src = url;
   });
 }
@@ -137,7 +148,7 @@ class PhotoLibrary extends HTMLElement {
         <footer class="detail-footer">
           <div id="filmstrip" class="filmstrip" role="group" aria-label="画像一覧"></div>
           <div class="photo-controls">
-            <button id="share" class="icon" type="button" aria-label="共有">
+            <button id="share" class="icon" type="button" aria-label="写真のリンクを共有">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M7 10H5v11h14V10h-2"/></svg>
             </button>
             <button id="info" class="icon" type="button" aria-label="写真の情報">
@@ -148,7 +159,8 @@ class PhotoLibrary extends HTMLElement {
             </button>
           </div>
           <p id="detail-notice" class="status" role="status"></p>
-          <p id="download-notice" role="status"></p>
+          <p id="share-notice" role="status"></p>
+          <input id="share-link" type="url" aria-label="写真のURL" readonly hidden>
         </footer>
       </dialog>
       <dialog id="photo-info" class="detail-panel" aria-labelledby="info-title">
@@ -157,6 +169,8 @@ class PhotoLibrary extends HTMLElement {
         </header>
         <p id="info-notice" role="status"></p>
         <dl id="info-fields"></dl>
+        <button id="download-photo" type="button">ファイルを開く</button>
+        <p id="download-notice" role="status"></p>
       </dialog>
       <dialog id="delete-confirmation" class="detail-panel" aria-labelledby="delete-title">
         <h2 id="delete-title">写真を削除しますか？</h2>
@@ -173,6 +187,8 @@ class PhotoLibrary extends HTMLElement {
     this.libraryActions = this.get('library-actions');
     this.dialog = this.get('photo-detail');
     this.sheet = this.get('upload-sheet');
+    this.photoLink = photoLocationFromPage();
+    this.onPhotoLocation = () => this.followPhotoLocation();
     this.media = root.querySelector('.media');
     this.detailControls = [root.querySelector('.detail-header'), root.querySelector('.detail-footer')];
     this.track = root.querySelector('.photo-track');
@@ -188,7 +204,7 @@ class PhotoLibrary extends HTMLElement {
       canNavigate: direction => this.canNavigate(direction),
       hasNeighbor: direction => Boolean(this.neighborPhoto(direction)),
       swipeProgress: (progress, smooth) => this.followDetailSwipe(progress, smooth),
-      action: direction => direction === 'close' ? this.action('close') : this.navigate(direction),
+      action: direction => direction === 'close' ? this.closeDetail() : this.navigate(direction),
       tapPhoto: () => this.toggleDetailControls(),
       hideControls: hidden => {
         this.gestureHidesControls = hidden;
@@ -285,11 +301,11 @@ class PhotoLibrary extends HTMLElement {
       this.loadNearEnd();
     }, { rootMargin: '120px' });
     this.paginationObserver.observe(more);
-    this.bindDetailControl('close', () => this.action('close'));
+    this.bindDetailControl('close', () => this.closeDetail());
     this.dialog.addEventListener('cancel', event => {
       event.preventDefault();
       this.gestures.interruptSwipe();
-      this.action('close');
+      this.closeDetail();
     });
     this.dialog.addEventListener('keydown', event => {
       const direction = { ArrowLeft: 'previous', ArrowRight: 'next' }[event.key];
@@ -312,11 +328,15 @@ class PhotoLibrary extends HTMLElement {
       if (this.deleting) event.preventDefault();
     });
     this.get('photo-info').addEventListener('close', () => { this.infoRequest = null; });
+    this.get('download-photo').onclick = () => this.download();
     this.get('retry-image').onclick = () => this.showDetail(this.photo);
     for (const button of root.querySelectorAll('.liquid-glass-button')) mountLiquidGlassButton(button);
-    for (const surface of [this.grid, this.media, this.get('filmstrip')]) {
+    for (const surface of [this.media, this.get('filmstrip')]) {
       surface.addEventListener('contextmenu', event => event.preventDefault());
     }
+    this.grid.addEventListener('contextmenu', event => {
+      if (this.selecting || this.gridPinching) event.preventDefault();
+    });
     this.installGridPinch();
   }
 
@@ -324,14 +344,71 @@ class PhotoLibrary extends HTMLElement {
     this.showFloatingActions();
     window.addEventListener('resize', this.onViewportResize);
     window.addEventListener('scroll', this.onPageScroll, { passive: true });
+    window.addEventListener('popstate', this.onPhotoLocation);
   }
 
   disconnectedCallback() {
     window.removeEventListener('resize', this.onViewportResize);
     window.removeEventListener('scroll', this.onPageScroll);
+    window.removeEventListener('popstate', this.onPhotoLocation);
   }
 
   get(id) { return this.shadowRoot.getElementById(id); }
+
+  followPhotoLocation() {
+    this.photoLink = photoLocationFromPage();
+    this.linkedPhoto = null;
+    if (!this.state) return;
+    if (this.photoLink) this.openPhotoLink(this.state);
+    else if (this.photo) this.closeDetail();
+  }
+
+  async openPhotoLink(state) {
+    const request = this.photoLink;
+    if (!request || request.loading) return;
+    if (state.page.photos.some(photo => photo.id === request.id)) {
+      this.photoLink = null;
+      this.action('select', request.id);
+      return;
+    }
+    if (state.loading) return;
+    request.loading = true;
+    try {
+      const { title, mime } = await photoInfo(request.id);
+      if (this.photoLink !== request) return;
+      this.photoLink = null;
+      this.linkedPhoto = { id: request.id, title, mime };
+      this.render(this.state);
+    } catch (error) {
+      if (this.photoLink !== request) return;
+      this.photoLink = null;
+      history.replaceState(history.state, '', photoLocation());
+      this.get('notice').textContent = error.message;
+    }
+  }
+
+  closeDetail() {
+    if (this.linkedPhoto) {
+      this.linkedPhoto = null;
+      this.render(this.state);
+    } else if (this.state.selected == null && this.dialog.open) {
+      this.showDetail();
+    } else {
+      this.action('close');
+    }
+  }
+
+  syncPhotoLocation(photo) {
+    const current = new URL(location.href).searchParams.get('photo');
+    if (photo?.id === current || (!photo && !current)) return;
+    if (photo && !current) {
+      history.pushState({ photoFromLibrary: true }, '', photoLocation(photo.id));
+    } else if (!photo && history.state?.photoFromLibrary) {
+      history.back();
+    } else {
+      history.replaceState(history.state, '', photoLocation(photo?.id));
+    }
+  }
 
   toggleDetailControls() {
     this.detailControlsHidden = !this.dialog.hasAttribute('data-controls-hidden');
@@ -439,7 +516,7 @@ class PhotoLibrary extends HTMLElement {
       this.uploadSelection = state.upload_selection;
       if (state.uploads.length) this.openSheet();
     }
-    const photo = state.page.photos[state.selected];
+    const photo = this.linkedPhoto ?? state.page.photos[state.selected];
     this.get('delete').hidden = !state.page.can_delete;
     if (!photo) this.reviewPhotos = null;
     this.renderFilmstrip(this.detailState());
@@ -449,6 +526,7 @@ class PhotoLibrary extends HTMLElement {
     this.renderNeighbors();
     if (this.stripScrubbing) this.positionScrubbedPhoto();
     this.loadNearEnd();
+    if (this.photoLink) this.openPhotoLink(state);
   }
 
   loadNearEnd() {
@@ -584,24 +662,44 @@ class PhotoLibrary extends HTMLElement {
   }
 
   addTile(photo) {
-    const tile = document.createElement('button');
-    tile.type = 'button';
+    const tile = document.createElement('a');
     tile.className = 'tile';
     tile.title = photo.title;
     tile.setAttribute('aria-label', photo.title);
     const title = document.createElement('span');
     title.textContent = photo.title;
     tile.append(title);
-    if (this.selecting) tile.setAttribute('aria-pressed', 'false');
-    tile.onclick = () => {
+    tile.photo = photo;
+    this.updateTileRole(tile);
+    tile.onclick = event => {
+      if (!this.selecting && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
+      event.preventDefault();
       if (performance.now() < (this.ignoreClicksUntil || 0)) return;
       if (this.selecting) this.togglePhotoSelection(tile);
       else this.action('select', photo.id);
     };
-    tile.photo = photo;
+    tile.onkeydown = event => {
+      if (!this.selecting || !['Enter', ' '].includes(event.key)) return;
+      event.preventDefault();
+      if (!event.repeat) this.togglePhotoSelection(tile);
+    };
     this.grid.append(tile);
     this.tiles.set(photo.id, tile);
     if (photo.mime !== raw) this.observer.observe(tile);
+  }
+
+  updateTileRole(tile) {
+    if (this.selecting) {
+      tile.removeAttribute('href');
+      tile.setAttribute('role', 'button');
+      tile.tabIndex = 0;
+      tile.setAttribute('aria-pressed', 'false');
+    } else {
+      tile.href = photoLocation(tile.photo.id);
+      tile.removeAttribute('role');
+      tile.removeAttribute('tabindex');
+      tile.removeAttribute('aria-pressed');
+    }
   }
 
   setSelectionMode(selecting) {
@@ -611,8 +709,7 @@ class PhotoLibrary extends HTMLElement {
     button.querySelector('.glass-label').textContent = selecting ? '完了' : '選択';
     button.setAttribute('aria-pressed', String(selecting));
     for (const tile of this.tiles.values()) {
-      if (selecting) tile.setAttribute('aria-pressed', 'false');
-      else tile.removeAttribute('aria-pressed');
+      this.updateTileRole(tile);
     }
     this.libraryActions.hidden = selecting || !this.get('search-form').hidden;
     this.showFloatingActions();
@@ -635,6 +732,9 @@ class PhotoLibrary extends HTMLElement {
   }
 
   detailState() {
+    if (this.linkedPhoto) {
+      return { ...this.state, page: { ...this.state.page, photos: [this.linkedPhoto], more: false }, selected: 0 };
+    }
     if (!this.reviewPhotos) return this.state;
     const id = this.state.page.photos[this.state.selected]?.id;
     const selected = this.reviewPhotos.findIndex(photo => photo.id === id);
@@ -654,7 +754,8 @@ class PhotoLibrary extends HTMLElement {
       return;
     }
     const strip = this.get('filmstrip');
-    if (this.stripReview !== this.reviewPhotos) {
+    const stripScope = this.linkedPhoto ?? this.reviewPhotos;
+    if (this.stripReview !== stripScope) {
       for (const tile of this.stripTiles.values()) {
         this.observer.unobserve(tile);
         this.visible.delete(tile);
@@ -662,7 +763,7 @@ class PhotoLibrary extends HTMLElement {
       strip.replaceChildren();
       this.stripTiles.clear();
       this.stripSelection = null;
-      this.stripReview = this.reviewPhotos;
+      this.stripReview = stripScope;
     }
     const active = page.photos[selected].id;
     for (const photo of page.photos) {
@@ -718,6 +819,7 @@ class PhotoLibrary extends HTMLElement {
   }
 
   selectFromFilmstrip(id) {
+    if (this.linkedPhoto) return;
     this.gestures.interruptSwipe();
     if (this.stripScrubbing) this.finishFilmstripScroll(id);
     else this.action('select', id);
@@ -888,21 +990,40 @@ class PhotoLibrary extends HTMLElement {
   }
 
   async share() {
-    if (!this.photo) return;
     const photo = this.photo;
-    const notice = this.get('download-notice');
+    if (!photo || this.sharing === photo) return;
+    const notice = this.get('share-notice');
+    const link = this.get('share-link');
     notice.textContent = '';
-    const payload = this.photoFile && { files: [this.photoFile] };
+    link.hidden = true;
+    this.sharing = photo;
+    const url = photoLocation(photo.id, new URL(location.pathname, location.origin)).href;
     try {
-      if (payload && navigator.share && navigator.canShare?.(payload)) {
-        await navigator.share(payload);
-      } else {
-        await this.download();
+      const payload = { url };
+      if (navigator.share && (!navigator.canShare || navigator.canShare(payload))) {
+        try {
+          await navigator.share(payload);
+          return;
+        } catch (error) {
+          if (error.name === 'AbortError' || this.photo !== photo) return;
+        }
       }
-    } catch (error) {
-      if (this.photo === photo && error.name !== 'AbortError') {
-        await this.download();
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(url);
+          if (this.photo === photo) notice.textContent = '写真のリンクをコピーしました。';
+          return;
+        }
+      } catch {
+        // A browser can deny clipboard access after the share sheet fails.
       }
+      if (this.photo === photo) {
+        notice.textContent = '写真のURLを選択してコピーできます。';
+        link.value = url;
+        link.hidden = false;
+      }
+    } finally {
+      if (this.sharing === photo) this.sharing = null;
     }
   }
 
@@ -914,6 +1035,7 @@ class PhotoLibrary extends HTMLElement {
     const notice = this.get('info-notice');
     const fields = this.get('info-fields');
     fields.replaceChildren();
+    this.get('download-notice').textContent = '';
     notice.textContent = '読み込み中…';
     panel.showModal();
     try {
@@ -960,6 +1082,7 @@ class PhotoLibrary extends HTMLElement {
     try {
       await deletePhoto(photo.id);
       panel.close();
+      this.linkedPhoto = null;
       this.action('deleted');
     } catch (error) {
       notice.textContent = error.message;
@@ -989,16 +1112,17 @@ class PhotoLibrary extends HTMLElement {
     this.photoLoad?.abort();
     this.deferredDetail = null;
     if (this.photoUrl) URL.revokeObjectURL(this.photoUrl);
-    this.photoUrl = this.photoFile = null;
+    this.photoUrl = null;
     const previous = this.photo;
     this.photo = photo;
+    if (!this.photoLink) this.syncPhotoLocation(photo);
     this.hero?.remove();
     this.hero = null;
     this.frame.classList.remove('leaving');
     const oldImage = this.frame.firstElementChild;
     if (!photo) {
       if (!this.dialog.open) return;
-      const tile = this.tiles.get(previous.id);
+      const tile = this.tiles.get(previous?.id);
       const bounds = this.detailBounds(oldImage);
       const { x, y } = this.gestures.dragOffset();
       if (bounds) {
@@ -1027,13 +1151,14 @@ class PhotoLibrary extends HTMLElement {
     this.gestures.reset();
     this.frame.replaceChildren();
     this.get('photo-title').textContent = photo.title;
-    this.get('download-notice').textContent = '';
+    this.get('share-notice').textContent = '';
+    this.get('share-link').hidden = true;
     const retry = this.get('retry-image');
     if (this.shadowRoot.activeElement === retry) this.get('close').focus();
     retry.hidden = true;
     const notice = this.get('media-notice');
     notice.hidden = false;
-    notice.textContent = photo.mime === raw ? 'Apple ProRAW（DNG）はファイルとして開けます。' : '読み込み中…';
+    notice.textContent = photo.mime === raw ? 'Apple ProRAW（DNG）は「写真の情報」から開けます。' : '読み込み中…';
     if (entering) {
       this.dialog.showModal();
       this.get('close').focus();
@@ -1076,9 +1201,6 @@ class PhotoLibrary extends HTMLElement {
       this.photoLoad = new AbortController();
       const blob = await loadPhotoFile(photo.id, this.photoLoad.signal);
       if (request !== this.imageRequest) return;
-      const stem = photo.title.replace(/\.[^.]+$/, '');
-      const title = photo.mime === 'image/avif' && !/\.avif$/i.test(photo.title) ? `${stem}.avif` : photo.title;
-      this.photoFile = new File([blob], title, { type: photo.mime });
       this.photoUrl = URL.createObjectURL(blob);
       await showImage(image, this.photoUrl);
       if (request !== this.imageRequest) return;

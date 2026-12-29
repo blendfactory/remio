@@ -178,6 +178,7 @@ async fn list_photos(
 
 #[derive(Deserialize)]
 struct StoredPhotoInfo {
+    title: String,
     bytes: u64,
     mime: String,
     exif_json: Option<String>,
@@ -185,6 +186,7 @@ struct StoredPhotoInfo {
 
 #[derive(Serialize)]
 struct PhotoInfo {
+    title: String,
     bytes: u64,
     mime: String,
     exif: Option<serde_json::Value>,
@@ -200,7 +202,7 @@ async fn photo_info(
     let library = Library::authorize(&env, &uri, &headers).await?;
     let id = photo_id(&id)?;
     let info: StoredPhotoInfo = library.db.prepare(
-        "SELECT bytes, mime, exif_json FROM photos WHERE id = ?1 AND family_id = ?2 AND status = 'ready'",
+        "SELECT title, bytes, mime, exif_json FROM photos WHERE id = ?1 AND family_id = ?2 AND status = 'ready'",
     ).bind(&[id.into(), library.family.into()]).map_err(internal)?
         .first(None).await.map_err(internal)?.ok_or(StatusCode::NOT_FOUND)?;
     let exif = info
@@ -210,6 +212,7 @@ async fn photo_info(
         .transpose()
         .map_err(internal)?;
     Ok(Json(PhotoInfo {
+        title: info.title,
         bytes: info.bytes,
         mime: info.mime,
         exif,

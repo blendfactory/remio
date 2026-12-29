@@ -36,7 +36,7 @@ export async function loadPhotoFile(id, signal) {
 }
 
 export async function photoInfo(id) {
-  return (await api(`/api/photos/${id}/info`, { signal: AbortSignal.timeout(15_000) })).json();
+  return (await api(`/api/photos/${encodeURIComponent(id)}/info`, { signal: AbortSignal.timeout(15_000) })).json();
 }
 
 export async function deletePhoto(id) {

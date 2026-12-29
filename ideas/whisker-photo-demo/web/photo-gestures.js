@@ -1,6 +1,8 @@
 const minSwipe = 45;
 const maxZoom = 4;
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+const coverScale = (viewport, image) => Math.max(viewport.width / image.width, viewport.height / image.height);
+const zoomLimit = (viewport, image) => Math.max(maxZoom, coverScale(viewport, image));
 
 export function swipeAction(dx, dy) {
   if (Math.abs(dx) >= minSwipe && Math.abs(dx) > 1.5 * Math.abs(dy)) {
@@ -10,7 +12,7 @@ export function swipeAction(dx, dy) {
 }
 
 export function photoZoom(viewport, image, { scale, x, y }, minimum = 1) {
-  const zoom = clamp(scale, minimum, maxZoom);
+  const zoom = clamp(scale, minimum, zoomLimit(viewport, image));
   const overhang = (content, available) => Math.max(0, (content * zoom - available) / 2);
   const limitX = overhang(image.width, viewport.width);
   const limitY = overhang(image.height, viewport.height);
@@ -56,8 +58,9 @@ export function photoGestures(media, frame, {
 
   function toggleZoom(anchor) {
     if (zoom.scale > 1) return zoomTo(neutral);
-    const rect = media.getBoundingClientRect();
-    zoomAt(anchor ?? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }, 2);
+    const image = imageBounds();
+    if (!image) return;
+    zoomAt(anchor, Math.max(2, coverScale(media.getBoundingClientRect(), image)));
   }
 
   function clearTap() {
@@ -140,12 +143,16 @@ export function photoGestures(media, frame, {
     fingers.set(event.pointerId, current);
     if (!gesture) return;
     if (fingers.size === 2 && gesture.pinch) {
+      const image = imageBounds();
+      if (!image) return;
       const [a, b] = fingers.values();
       const center = midpoint(a, b);
       const origin = gesture.pinch;
-      const relativeScale = origin.zoom.scale * distance(a, b) / origin.distance;
-      const scale = relativeScale < 1 ? 1 - Math.min(.48, (1 - relativeScale) * .65) : Math.min(relativeScale, maxZoom);
       const rect = media.getBoundingClientRect();
+      const relativeScale = origin.zoom.scale * distance(a, b) / origin.distance;
+      const scale = relativeScale < 1
+        ? 1 - Math.min(.48, (1 - relativeScale) * .65)
+        : Math.min(relativeScale, zoomLimit(rect, image));
       const x = origin.midpoint.x - rect.left - rect.width / 2;
       const y = origin.midpoint.y - rect.top - rect.height / 2;
       const ratio = scale / origin.zoom.scale;

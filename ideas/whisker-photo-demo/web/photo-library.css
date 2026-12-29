@@ -232,11 +232,12 @@ dialog::backdrop { background: rgb(19 26 22 / .83); }
 dialog .toolbar { justify-content: space-between; }
 #photo-detail {
   --detail-muted: var(--brand-mint);
-  width: min(100%, 1100px);
+  width: 100%;
   max-width: none;
   height: 100dvh;
   max-height: none;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  padding: 0;
+  border-radius: 0;
   color: var(--brand-ivory);
   background: #000;
   color-scheme: dark;
@@ -265,8 +266,9 @@ dialog .toolbar { justify-content: space-between; }
   align-items: center;
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 16px;
-  min-height: 58px;
-  padding-inline: 14px;
+  padding-block-start: env(safe-area-inset-top);
+  min-height: calc(58px + env(safe-area-inset-top));
+  padding-inline: calc(14px + env(safe-area-inset-left)) calc(14px + env(safe-area-inset-right));
 }
 #photo-title {
   color: var(--detail-muted);
@@ -352,8 +354,9 @@ dialog .toolbar { justify-content: space-between; }
 .media p { padding: 14px; text-align: center; }
 .photo-track {
   --slide-gap: 16px;
+  --detail-safe-block: max(env(safe-area-inset-top), env(safe-area-inset-bottom));
   position: absolute;
-  inset: min(68px, 24%) 0;
+  inset: min(calc(68px + var(--detail-safe-block)), 30%) 0;
   pointer-events: none;
 }
 .photo-frame { position: absolute; inset: 0; pointer-events: none; }
@@ -371,7 +374,9 @@ dialog .toolbar { justify-content: space-between; }
 }
 .media-feedback { position: relative; padding: 8px; text-align: center; pointer-events: none; }
 .media-feedback button { pointer-events: auto; }
-.detail-footer { padding: 8px 0 10px; }
+.detail-footer {
+  padding: 8px env(safe-area-inset-right) calc(10px + env(safe-area-inset-bottom)) env(safe-area-inset-left);
+}
 .filmstrip {
   --thumb-width: 32px;
   --thumb-gap: 4px;
@@ -438,6 +443,3 @@ dialog .toolbar { justify-content: space-between; }
 #download-photo { margin-top: 12px; }
 #delete-confirmation .toolbar { margin-top: 18px; }
 #confirm-delete { background: var(--brand-error); }
-@media (max-width: 640px) {
-  #photo-detail { border-radius: 0; }
-}

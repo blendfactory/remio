@@ -48,3 +48,13 @@ test('zoom clamps the pan to the visible bounds of the enlarged photo', () => {
   assert.deepEqual(photoZoom(viewport, image, { scale: .5, x: 100, y: 200 }),
     { scale: 1, x: 0, y: 0 });
 });
+
+test('a wide photo can fill a portrait viewport beyond the default zoom limit', () => {
+  const viewport = { width: 390, height: 844 };
+  const image = { width: 390, height: 130 };
+  const cover = viewport.height / image.height;
+  const zoom = photoZoom(viewport, image, { scale: 10, x: 10000, y: -10000 });
+  assert.equal(zoom.scale, cover);
+  assert.equal(zoom.x, (image.width * cover - viewport.width) / 2);
+  assert.equal(zoom.y, 0);
+});

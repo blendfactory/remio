@@ -241,6 +241,20 @@ dialog .toolbar { justify-content: space-between; }
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
 }
+.detail-header, .detail-footer {
+  grid-column: 1;
+  z-index: 2;
+  pointer-events: none;
+}
+.detail-header { grid-row: 1; }
+.detail-footer { grid-row: 3; }
+.detail-header button, .detail-footer button, .detail-footer .filmstrip { pointer-events: auto; }
+#photo-detail[data-controls-hidden] :is(.detail-header, .detail-footer) {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .detail-header, .detail-footer { transition: opacity 160ms ease-out; }
+}
 .detail-header {
   display: grid;
   align-items: center;
@@ -262,6 +276,8 @@ dialog .toolbar { justify-content: space-between; }
 #photo-detail .icon { border-radius: 12px; }
 #photo-detail #delete { color: var(--brand-peach); }
 .media {
+  grid-column: 1;
+  grid-row: 1 / -1;
   position: relative;
   min-height: 0;
   display: grid;
@@ -272,8 +288,14 @@ dialog .toolbar { justify-content: space-between; }
   touch-action: none;
   overscroll-behavior: contain;
 }
+.media:focus { outline: none; }
 .media p { padding: 14px; text-align: center; }
-.photo-track { --slide-gap: 16px; position: absolute; inset: 0; pointer-events: none; }
+.photo-track {
+  --slide-gap: 16px;
+  position: absolute;
+  inset: min(96px, 24%) 0;
+  pointer-events: none;
+}
 .photo-frame { position: absolute; inset: 0; pointer-events: none; }
 .photo-frame.adjacent { width: 100%; right: auto; }
 .photo-frame.previous { left: calc(-100% - var(--slide-gap)); }
@@ -291,8 +313,8 @@ dialog .toolbar { justify-content: space-between; }
 .media-feedback button { pointer-events: auto; }
 .detail-footer { padding: 8px 0 10px; }
 .filmstrip {
-  --thumb-width: 42px;
-  --thumb-gap: 5px;
+  --thumb-width: 32px;
+  --thumb-gap: 4px;
   display: flex;
   position: relative;
   gap: var(--thumb-gap);
@@ -311,7 +333,8 @@ dialog .toolbar { justify-content: space-between; }
 .filmstrip button {
   flex: 0 0 var(--thumb-width);
   scroll-snap-align: center;
-  height: 44px;
+  height: 36px;
+  min-height: 36px;
   padding: 0;
   overflow: hidden;
   border-radius: 6px;

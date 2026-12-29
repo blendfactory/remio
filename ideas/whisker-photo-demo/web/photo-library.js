@@ -123,7 +123,7 @@ class PhotoLibrary extends HTMLElement {
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m14.5 14.5 5 5M7.5 10h5"/></svg>
           </button>
         </header>
-        <div class="media">
+        <div class="media" tabindex="0" role="group" aria-label="写真表示。スペースキーで操作ボタンの表示を切り替え">
           <div class="photo-track">
             <div class="photo-frame adjacent previous" aria-hidden="true"></div>
             <div class="photo-frame current"></div>
@@ -174,6 +174,7 @@ class PhotoLibrary extends HTMLElement {
     this.dialog = this.get('photo-detail');
     this.sheet = this.get('upload-sheet');
     this.media = root.querySelector('.media');
+    this.detailControls = [root.querySelector('.detail-header'), root.querySelector('.detail-footer')];
     this.track = root.querySelector('.photo-track');
     this.frame = this.track.querySelector('.current');
     this.neighborFrames = {
@@ -188,8 +189,17 @@ class PhotoLibrary extends HTMLElement {
       hasNeighbor: direction => Boolean(this.neighborPhoto(direction)),
       swipeProgress: (progress, smooth) => this.followDetailSwipe(progress, smooth),
       action: direction => direction === 'close' ? this.action('close') : this.navigate(direction),
+      tapPhoto: () => this.toggleDetailControls(),
+      hideControls: hidden => {
+        this.gestureHidesControls = hidden;
+        this.updateDetailControls();
+      },
       zoomChanged: enlarged => {
         const zoom = this.get('zoom');
+        if ((zoom.getAttribute('aria-pressed') === 'true') !== enlarged) {
+          this.zoomHidesControls = enlarged;
+          this.updateDetailControls();
+        }
         zoom.setAttribute('aria-pressed', String(enlarged));
         zoom.setAttribute('aria-label', enlarged ? '縮小' : '拡大');
       },
@@ -288,6 +298,11 @@ class PhotoLibrary extends HTMLElement {
         this.navigate(direction);
       }
     });
+    this.media.addEventListener('keydown', event => {
+      if (event.target !== this.media || event.key !== ' ' || event.repeat) return;
+      event.preventDefault();
+      this.toggleDetailControls();
+    });
     this.bindDetailControl('share', () => this.share());
     this.bindDetailControl('info', () => this.showInfo());
     this.bindDetailControl('delete', () => this.confirmDelete());
@@ -317,6 +332,21 @@ class PhotoLibrary extends HTMLElement {
   }
 
   get(id) { return this.shadowRoot.getElementById(id); }
+
+  toggleDetailControls() {
+    this.detailControlsHidden = !this.dialog.hasAttribute('data-controls-hidden');
+    this.zoomHidesControls = false;
+    this.updateDetailControls();
+  }
+
+  updateDetailControls() {
+    const hidden = Boolean(this.detailControlsHidden || this.zoomHidesControls || this.gestureHidesControls);
+    this.dialog.toggleAttribute('data-controls-hidden', hidden);
+    for (const controls of this.detailControls) {
+      if (hidden && controls.contains(this.shadowRoot.activeElement)) this.media.focus({ preventScroll: true });
+      controls.inert = hidden;
+    }
+  }
 
   showFloatingActions(scrollTop = window.scrollY) {
     this.actionsScrollAnchor = scrollTop;
@@ -992,9 +1022,10 @@ class PhotoLibrary extends HTMLElement {
 
     const { horizontal } = this.gestures.dragOffset();
     const incoming = Object.values(this.neighborFrames).find(frame => frame.photoId === photo.id)?.firstElementChild;
+    const entering = !this.dialog.open;
+    if (entering) this.detailControlsHidden = false;
     this.gestures.reset();
     this.frame.replaceChildren();
-    const entering = !this.dialog.open;
     this.get('photo-title').textContent = photo.title;
     this.get('download-notice').textContent = '';
     const retry = this.get('retry-image');
@@ -1068,7 +1099,7 @@ class PhotoLibrary extends HTMLElement {
     const originalHeight = image.naturalHeight || image.height;
     if (!originalWidth || !originalHeight) return;
     const box = this.media.getBoundingClientRect();
-    const scale = Math.min(box.width / originalWidth, box.height / originalHeight);
+    const scale = Math.min(this.track.clientWidth / originalWidth, this.track.clientHeight / originalHeight);
     const width = originalWidth * scale;
     const height = originalHeight * scale;
     return { width, height, left: box.left + (box.width - width) / 2, top: box.top + (box.height - height) / 2 };

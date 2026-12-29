@@ -4,7 +4,7 @@ import { test } from 'node:test';
 globalThis.window = {};
 globalThis.HTMLElement = class {};
 globalThis.customElements = { define() {} };
-const { pinchColumns } = await import('../web/photo-library.js');
+const { maxGalleryColumns, pinchColumns } = await import('../web/photo-library.js');
 const { photoZoom, swipeAction } = await import('../web/photo-gestures.js');
 
 test('pinch settles to the density closest to the final scale', () => {
@@ -14,6 +14,17 @@ test('pinch settles to the density closest to the final scale', () => {
   assert.equal(pinchColumns(15, .5), 15);
   assert.equal(pinchColumns(1, 2), 1);
   assert.equal(pinchColumns(5, 1.05), 5);
+});
+
+test('denser grids require enough photos to fill half the visible area', () => {
+  assert.equal(maxGalleryColumns(0, 400, 800), 3);
+  assert.equal(maxGalleryColumns(24, 400, 800), 3);
+  assert.equal(maxGalleryColumns(25, 400, 800), 5);
+  assert.equal(maxGalleryColumns(224, 400, 800), 5);
+  assert.equal(maxGalleryColumns(225, 400, 800), 15);
+  assert.equal(maxGalleryColumns(24, 800, 400), 5);
+  assert.equal(pinchColumns(3, .2, 3), 3);
+  assert.equal(pinchColumns(3, .2, 5), 5);
 });
 
 test('clear horizontal and downward swipes navigate or close the detail', () => {

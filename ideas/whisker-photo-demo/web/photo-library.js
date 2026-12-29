@@ -5,11 +5,20 @@ const steps = [1, 3, 5, 15];
 const raw = 'image/x-adobe-dng';
 const kilobytes = new Intl.NumberFormat('ja', { style: 'unit', unit: 'kilobyte', maximumFractionDigits: 0 });
 
-export function pinchColumns(columns, ratio) {
-  if (Math.abs(Math.log(ratio)) < .12) return columns;
+export function maxGalleryColumns(photoCount, width, height) {
+  if (width <= 0 || height <= 0) return 3;
+  const fillsHalf = columns => photoCount * width >= height * columns ** 2 / 2;
+  if (fillsHalf(15)) return 15;
+  if (fillsHalf(5)) return 5;
+  return 3;
+}
+
+export function pinchColumns(columns, ratio, maxColumns = 15) {
+  const current = Math.min(columns, maxColumns);
+  if (Math.abs(Math.log(ratio)) < .12) return current;
   const target = columns / ratio;
-  return steps.reduce((nearest, step) =>
-    Math.abs(Math.log(step / target)) < Math.abs(Math.log(nearest / target)) ? step : nearest, columns);
+  return steps.filter(step => step <= maxColumns).reduce((nearest, step) =>
+    Math.abs(Math.log(step / target)) < Math.abs(Math.log(nearest / target)) ? step : nearest, current);
 }
 
 function snapshot(source, maxSize) {
@@ -157,7 +166,9 @@ class PhotoLibrary extends HTMLElement {
         </div>
       </dialog>`;
     this.scroller = root.querySelector('.library-scroll');
+    this.header = root.querySelector('.library-header');
     this.grid = root.querySelector('.grid');
+    this.layoutObserver = new ResizeObserver(() => this.updateColumns());
     this.dialog = this.get('photo-detail');
     this.sheet = this.get('upload-sheet');
     this.media = root.querySelector('.media');
@@ -287,6 +298,15 @@ class PhotoLibrary extends HTMLElement {
     this.installGridPinch();
   }
 
+  connectedCallback() {
+    this.layoutObserver.observe(this.scroller);
+    this.layoutObserver.observe(this.header);
+  }
+
+  disconnectedCallback() {
+    this.layoutObserver.disconnect();
+  }
+
   get(id) { return this.shadowRoot.getElementById(id); }
 
   bindDetailControl(id, action) {
@@ -340,7 +360,7 @@ class PhotoLibrary extends HTMLElement {
     this.get('more').hidden = !state.page.more && !state.failed;
     this.get('more').textContent = state.failed ? '一覧を再試行' : 'もっと見る';
     this.get('more').setAttribute('aria-disabled', String(state.loading));
-    this.setColumns(state.columns);
+    this.updateColumns();
     for (const photo of state.page.photos) {
       if (!this.tiles.has(photo.id)) this.addTile(photo);
     }
@@ -379,6 +399,17 @@ class PhotoLibrary extends HTMLElement {
     });
   }
 
+  updateColumns() {
+    if (!this.state || this.gridPinching) return;
+    this.maxColumns = this.columnLimit();
+    this.setColumns(Math.min(this.state.columns, this.maxColumns));
+  }
+
+  columnLimit() {
+    const height = this.scroller.clientHeight - this.header.offsetHeight;
+    return maxGalleryColumns(this.state.page.photos.length, this.grid.clientWidth, height);
+  }
+
   setColumns(columns) {
     if (this.columns === columns) return;
     this.columns = columns;
@@ -405,8 +436,7 @@ class PhotoLibrary extends HTMLElement {
         this.grid.style.setProperty('--leading-column', offset + 1);
       }
       const bounds = anchor.getBoundingClientRect();
-      const header = this.shadowRoot.querySelector('.library-header').getBoundingClientRect();
-      const centerY = (header.bottom + viewport.bottom) / 2;
+      const centerY = (this.header.getBoundingClientRect().bottom + viewport.bottom) / 2;
       this.scroller.scrollTop += bounds.top + bounds.height / 2 - centerY;
     }
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -1048,11 +1078,11 @@ class PhotoLibrary extends HTMLElement {
       const tile = anchor?.getBoundingClientRect();
       const grid = this.grid.getBoundingClientRect();
       const viewport = this.scroller.getBoundingClientRect();
-      const header = this.shadowRoot.querySelector('.library-header').getBoundingClientRect();
+      const header = this.header.getBoundingClientRect();
       const origin = tile ? { x: tile.left + tile.width / 2, y: tile.top + tile.height / 2 } : center;
       pinch = {
         initial: Math.max(1, distance(event.touches)),
-        start: center, ratio: 1, columns: this.columns, anchor, origin,
+        start: center, ratio: 1, columns: this.columns, maxColumns: this.maxColumns, anchor, origin,
         viewportCenter: { x: viewport.left + viewport.width / 2, y: (header.bottom + viewport.bottom) / 2 },
       };
       this.gridPinching = true;
@@ -1065,7 +1095,7 @@ class PhotoLibrary extends HTMLElement {
       if (event.cancelable) event.preventDefault();
       const center = midpoint(event.touches);
       pinch.ratio = distance(event.touches) / pinch.initial;
-      const scale = Math.max(pinch.columns / 15, Math.min(pinch.columns, pinch.ratio));
+      const scale = Math.max(pinch.columns / pinch.maxColumns, Math.min(pinch.columns, pinch.ratio));
       const weight = pinch.anchor ? Math.min(1, Math.abs(Math.log(pinch.ratio)) / .6) : 0;
       const x = (center.x - pinch.start.x) * (1 - weight) + (pinch.viewportCenter.x - pinch.origin.x) * weight;
       const y = (center.y - pinch.start.y) * (1 - weight) + (pinch.viewportCenter.y - pinch.origin.y) * weight;
@@ -1073,18 +1103,24 @@ class PhotoLibrary extends HTMLElement {
     }, { passive: false });
     const finish = event => {
       if (!pinch || (event.type !== 'touchcancel' && event.touches.length >= 2)) return;
-      const columns = event.type === 'touchcancel' ? pinch.columns : pinchColumns(pinch.columns, pinch.ratio);
+      this.maxColumns = this.columnLimit();
+      const ratio = event.type === 'touchcancel' ? 1 : pinch.ratio;
+      const columns = pinchColumns(pinch.columns, ratio, this.maxColumns);
       this.ignoreClicksUntil = performance.now() + 350;
       if (this.grid.style.transform) this.settleGrid({
         anchor: pinch.anchor, columns,
-        centered: event.type !== 'touchcancel' && Math.abs(Math.log(pinch.ratio)) >= .12,
+        centered: event.type !== 'touchcancel' && columns !== pinch.columns,
       });
-      else this.grid.style.transformOrigin = '';
+      else {
+        this.grid.style.transformOrigin = '';
+        this.setColumns(columns);
+      }
       this.grid.classList.remove('pinching');
       pinch.anchor?.classList.remove('pinch-target');
-      if (columns !== pinch.columns) this.action('columns', String(columns));
+      const changed = columns !== pinch.columns;
       pinch = null;
       this.gridPinching = false;
+      if (changed) this.action('columns', String(columns));
       this.loadNearEnd();
     };
     this.grid.addEventListener('touchend', finish, { passive: true });

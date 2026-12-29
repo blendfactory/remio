@@ -124,7 +124,7 @@ class PhotoLibrary extends HTMLElement {
           </div>
         </footer>
       </dialog>
-      <dialog id="photo-detail" aria-labelledby="photo-title">
+      <main id="photo-detail" aria-labelledby="photo-title" hidden>
         <header class="detail-header">
           <button id="close" class="icon" type="button" aria-label="一覧に戻る" autofocus>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7"/></svg>
@@ -168,7 +168,7 @@ class PhotoLibrary extends HTMLElement {
           <p id="share-notice" role="status"></p>
           <input id="share-link" type="url" aria-label="写真のURL" readonly hidden>
         </footer>
-      </dialog>
+      </main>
       <dialog id="photo-info" class="detail-panel" aria-labelledby="info-title">
         <header class="toolbar"><h2 id="info-title">写真の情報</h2>
           <form method="dialog"><button type="submit">閉じる</button></form>
@@ -191,7 +191,7 @@ class PhotoLibrary extends HTMLElement {
     this.onViewportResize = () => this.updateColumns();
     this.onPageScroll = () => this.updateFloatingActions();
     this.libraryActions = this.get('library-actions');
-    this.dialog = this.get('photo-detail');
+    this.detailPage = this.get('photo-detail');
     this.sheet = this.get('upload-sheet');
     this.photoLink = photoLocationFromPage();
     this.onPhotoLocation = () => this.followPhotoLocation();
@@ -310,19 +310,15 @@ class PhotoLibrary extends HTMLElement {
     }, { rootMargin: '120px' });
     this.paginationObserver.observe(more);
     this.bindDetailControl('close', () => this.closeDetail());
-    this.dialog.addEventListener('cancel', event => {
-      event.preventDefault();
-      if (!this.detailMenu.hidden) {
-        this.setDetailMenuOpen(false, true);
-        return;
-      }
-      this.gestures.interruptSwipe();
-      this.closeDetail();
-    });
-    this.dialog.addEventListener('keydown', event => {
-      if (!this.detailMenu.hidden && event.key === 'Escape') {
+    this.detailPage.addEventListener('keydown', event => {
+      if (event.key === 'Escape') {
         event.preventDefault();
-        this.setDetailMenuOpen(false, true);
+        if (this.detailMenu.hidden) {
+          this.gestures.interruptSwipe();
+          this.closeDetail();
+        } else {
+          this.setDetailMenuOpen(false, true);
+        }
         return;
       }
       if (!this.detailMenu.hidden && event.key === 'Tab') {
@@ -347,7 +343,7 @@ class PhotoLibrary extends HTMLElement {
     this.bindDetailControl('share', () => this.runDetailMenuAction(() => this.share()));
     this.bindDetailControl('info', () => this.runDetailMenuAction(() => this.showInfo()));
     this.bindDetailControl('delete', () => this.runDetailMenuAction(() => this.confirmDelete()));
-    this.dialog.addEventListener('click', event => {
+    this.detailPage.addEventListener('click', event => {
       if (!this.detailMenu.hidden && !event.target.closest('.detail-menu-anchor, .media')) {
         this.setDetailMenuOpen(false);
       }
@@ -421,7 +417,7 @@ class PhotoLibrary extends HTMLElement {
     if (this.linkedPhoto) {
       this.linkedPhoto = null;
       this.render(this.state);
-    } else if (this.state.selected == null && this.dialog.open) {
+    } else if (this.state.selected == null && !this.detailPage.hidden) {
       this.showDetail();
     } else {
       this.action('close');
@@ -441,7 +437,7 @@ class PhotoLibrary extends HTMLElement {
   }
 
   toggleDetailControls() {
-    this.detailControlsHidden = !this.dialog.hasAttribute('data-controls-hidden');
+    this.detailControlsHidden = !this.detailPage.hasAttribute('data-controls-hidden');
     this.zoomHidesControls = false;
     this.updateDetailControls();
   }
@@ -463,7 +459,7 @@ class PhotoLibrary extends HTMLElement {
 
   updateDetailControls() {
     const hidden = Boolean(this.detailControlsHidden || this.zoomHidesControls || this.gestureHidesControls);
-    this.dialog.toggleAttribute('data-controls-hidden', hidden);
+    this.detailPage.toggleAttribute('data-controls-hidden', hidden);
     for (const controls of this.detailControls) {
       if (hidden && controls.contains(this.shadowRoot.activeElement)) this.media.focus({ preventScroll: true });
       controls.inert = hidden;
@@ -480,7 +476,7 @@ class PhotoLibrary extends HTMLElement {
     const page = document.scrollingElement;
     const scrollEnd = page.scrollHeight - page.clientHeight;
     const scrollTop = Math.max(0, Math.min(window.scrollY, scrollEnd));
-    if (this.libraryActions.hidden || this.gridPinching || this.dialog.open || this.sheet.open) {
+    if (this.libraryActions.hidden || this.gridPinching || !this.detailPage.hidden || this.sheet.open) {
       this.actionsScrollAnchor = scrollTop;
       return;
     }
@@ -594,7 +590,7 @@ class PhotoLibrary extends HTMLElement {
   }
 
   updateColumns() {
-    if (!this.state || this.gridPinching) return;
+    if (!this.state || this.gridPinching || !this.detailPage.hidden) return;
     this.maxColumns = this.columnLimit();
     this.setColumns(Math.min(this.state.columns, this.maxColumns));
   }
@@ -840,7 +836,7 @@ class PhotoLibrary extends HTMLElement {
   centerFilmstrip(smooth = false) {
     const strip = this.get('filmstrip');
     const tile = this.stripTiles.get(this.stripSelection);
-    if (!tile || !this.dialog.open || this.stripScrubbing) return;
+    if (!tile || this.detailPage.hidden || this.stripScrubbing) return;
     strip.removeAttribute('data-following');
     this.scrollFilmstrip(this.filmstripOffset(tile), smooth);
   }
@@ -1154,6 +1150,18 @@ class PhotoLibrary extends HTMLElement {
     }
   }
 
+  setDetailPageOpen(open) {
+    if (open) this.galleryScrollTop = window.scrollY;
+    this.detailPage.hidden = !open;
+    this.toggleAttribute('data-detail-page', open);
+    document.documentElement.toggleAttribute('data-photo-detail', open);
+    const theme = document.querySelector('meta[name="theme-color"]');
+    if (open) theme?.setAttribute('media', 'not all');
+    else theme?.removeAttribute('media');
+    const detailInset = parseFloat(getComputedStyle(this.detailPage).getPropertyValue('--detail-bleed')) || 0;
+    window.scrollTo({ top: open ? detailInset : this.galleryScrollTop, behavior: 'instant' });
+  }
+
   async showDetail(photo) {
     const request = ++this.imageRequest;
     this.setDetailMenuOpen(false, this.detailMenu.contains(this.shadowRoot.activeElement));
@@ -1169,7 +1177,7 @@ class PhotoLibrary extends HTMLElement {
     this.frame.classList.remove('leaving');
     const oldImage = this.frame.firstElementChild;
     if (!photo) {
-      if (!this.dialog.open) return;
+      if (this.detailPage.hidden) return;
       const tile = this.tiles.get(previous?.id);
       const bounds = this.detailBounds(oldImage);
       const { x, y } = this.gestures.dragOffset();
@@ -1177,14 +1185,14 @@ class PhotoLibrary extends HTMLElement {
         bounds.left += x;
         bounds.top += y;
       }
+      this.setDetailPageOpen(false);
+      this.updateColumns();
+      if (tile?.isConnected) tile.scrollIntoView({ block: 'nearest' });
       const target = tile?.getBoundingClientRect();
-      await this.transition(oldImage || tile?.querySelector('canvas'), bounds, target);
-      if (request !== this.imageRequest) return;
-      this.dialog.close();
+      this.transition(oldImage || tile?.querySelector('canvas'), bounds, target);
       this.gestures.reset();
       this.frame.replaceChildren();
       if (tile?.isConnected) {
-        tile.scrollIntoView({ block: 'nearest' });
         tile.focus({ preventScroll: true });
       } else {
         this.get('select-mode').focus();
@@ -1194,7 +1202,9 @@ class PhotoLibrary extends HTMLElement {
 
     const { horizontal } = this.gestures.dragOffset();
     const incoming = Object.values(this.neighborFrames).find(frame => frame.photoId === photo.id)?.firstElementChild;
-    const entering = !this.dialog.open;
+    const entering = this.detailPage.hidden;
+    const tile = this.tiles.get(photo.id);
+    const from = entering ? tile?.getBoundingClientRect() : null;
     if (entering) this.detailControlsHidden = false;
     this.gestures.reset();
     this.frame.replaceChildren();
@@ -1208,11 +1218,10 @@ class PhotoLibrary extends HTMLElement {
     notice.hidden = false;
     notice.textContent = photo.mime === raw ? 'Apple ProRAW（DNG）は「写真の情報」から開けます。' : '読み込み中…';
     if (entering) {
-      this.dialog.showModal();
-      this.get('close').focus();
+      this.setDetailPageOpen(true);
+      this.get('close').focus({ preventScroll: true });
     }
     if (photo.mime === raw) return;
-    const tile = this.tiles.get(photo.id);
     const thumbnail = tile?.querySelector('canvas') ?? this.stripTiles.get(photo.id)?.querySelector('canvas');
     const ready = incoming instanceof HTMLImageElement ? incoming.naturalWidth : incoming?.width;
     const preview = ready ? incoming : thumbnail;
@@ -1221,7 +1230,7 @@ class PhotoLibrary extends HTMLElement {
       notice.hidden = true;
     }
     if (entering && thumbnail) {
-      this.transition(thumbnail, tile.getBoundingClientRect(), this.detailBounds(thumbnail));
+      this.transition(thumbnail, from, this.detailBounds(thumbnail));
     } else if (!this.stripScrubbing && !horizontal && previous && previous.id !== photo.id && this.frame.animate &&
         !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       const before = this.state.page.photos.findIndex(item => item.id === previous.id);
@@ -1280,7 +1289,7 @@ class PhotoLibrary extends HTMLElement {
     if (!source || !source.animate || !inView(from) || !inView(to) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const canvas = snapshot(source, 1024);
     canvas.className = 'hero';
-    this.dialog.append(canvas);
+    this.shadowRoot.append(canvas);
     this.hero = canvas;
     this.frame.classList.add('leaving');
     const bounds = box => ({

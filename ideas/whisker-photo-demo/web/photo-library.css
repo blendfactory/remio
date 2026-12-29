@@ -14,6 +14,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 main { max-width: 1280px; margin: auto; padding-bottom: calc(78px + env(safe-area-inset-bottom)); }
+:host([data-detail-page]) :is(.library-content, .library-tools) { display: none; }
 .library-title {
   margin: 0;
   padding: 12px max(88px, calc(env(safe-area-inset-right) + 76px)) 12px max(14px, env(safe-area-inset-left));
@@ -232,20 +233,24 @@ dialog::backdrop { background: rgb(19 26 22 / .83); }
 dialog .toolbar { justify-content: space-between; }
 #photo-detail {
   --detail-muted: var(--brand-mint);
+  --detail-bleed: 0px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  margin: 0;
   width: 100%;
   max-width: none;
-  height: 100dvh;
-  max-height: none;
+  height: calc(100dvh + 2 * var(--detail-bleed));
   padding: 0;
-  border-radius: 0;
   color: var(--brand-ivory);
   background: #000;
   color-scheme: dark;
 }
-#photo-detail[open] {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr) auto;
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: browser) {
+    /* Keep photo content on both sides of the viewport for Safari's translucent bars. */
+    #photo-detail { --detail-bleed: 96px; }
+  }
 }
 .detail-header, .detail-footer {
   grid-column: 1;
@@ -266,8 +271,8 @@ dialog .toolbar { justify-content: space-between; }
   align-items: center;
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 16px;
-  padding-block-start: env(safe-area-inset-top);
-  min-height: calc(58px + env(safe-area-inset-top));
+  padding-block-start: calc(var(--detail-bleed) + env(safe-area-inset-top));
+  min-height: calc(58px + var(--detail-bleed) + env(safe-area-inset-top));
   padding-inline: calc(14px + env(safe-area-inset-left)) calc(14px + env(safe-area-inset-right));
 }
 #photo-title {
@@ -356,7 +361,7 @@ dialog .toolbar { justify-content: space-between; }
   --slide-gap: 16px;
   --detail-safe-block: max(env(safe-area-inset-top), env(safe-area-inset-bottom));
   position: absolute;
-  inset: min(calc(68px + var(--detail-safe-block)), 30%) 0;
+  inset: calc(var(--detail-bleed) + min(calc(68px + var(--detail-safe-block)), 30dvh)) 0;
   pointer-events: none;
 }
 .photo-frame { position: absolute; inset: 0; pointer-events: none; }
@@ -375,7 +380,8 @@ dialog .toolbar { justify-content: space-between; }
 .media-feedback { position: relative; padding: 8px; text-align: center; pointer-events: none; }
 .media-feedback button { pointer-events: auto; }
 .detail-footer {
-  padding: 8px env(safe-area-inset-right) calc(10px + env(safe-area-inset-bottom)) env(safe-area-inset-left);
+  padding: 8px env(safe-area-inset-right)
+    calc(10px + var(--detail-bleed) + env(safe-area-inset-bottom)) env(safe-area-inset-left);
 }
 .filmstrip {
   --thumb-width: 32px;

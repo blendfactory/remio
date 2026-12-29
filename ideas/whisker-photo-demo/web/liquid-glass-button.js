@@ -79,10 +79,12 @@ export function mountLiquidGlassButton(button) {
   });
   button.addEventListener('blur', cancel);
   button.addEventListener('click', event => {
-    if (event.detail !== 0 || disabled()) return;
+    if (disabled() || event.defaultPrevented) return;
+    if (event.isTrusted && event.pointerType === 'touch') navigator.vibrate?.(12);
+    if (event.detail !== 0) return;
     const bounds = button.getBoundingClientRect();
     paint(bounds, bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
     press();
     release();
-  });
+  }, { capture: true });
 }

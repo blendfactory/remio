@@ -61,11 +61,9 @@ class PhotoLibrary extends HTMLElement {
     root.innerHTML = `
       <link rel="stylesheet" href="${new URL('./photo-library.css', import.meta.url)}">
       <div class="library-content">
-        <header class="library-header">
-          <h1>Remio</h1>
-          <button id="select-mode" class="glass" type="button" aria-pressed="false">選択</button>
-        </header>
         <main>
+          <h1 class="library-title">Remio</h1>
+          <button id="select-mode" class="glass" type="button" aria-pressed="false">選択</button>
           <div class="grid"></div>
           <p id="notice" class="status" role="status"></p>
           <button id="more" type="button" hidden>もっと見る</button>
@@ -165,9 +163,7 @@ class PhotoLibrary extends HTMLElement {
           <button id="confirm-delete" type="button">削除する</button>
         </div>
       </dialog>`;
-    this.header = root.querySelector('.library-header');
     this.grid = root.querySelector('.grid');
-    this.layoutObserver = new ResizeObserver(() => this.updateColumns());
     this.onViewportResize = () => this.updateColumns();
     this.dialog = this.get('photo-detail');
     this.sheet = this.get('upload-sheet');
@@ -299,12 +295,10 @@ class PhotoLibrary extends HTMLElement {
   }
 
   connectedCallback() {
-    this.layoutObserver.observe(this.header);
     window.addEventListener('resize', this.onViewportResize);
   }
 
   disconnectedCallback() {
-    this.layoutObserver.disconnect();
     window.removeEventListener('resize', this.onViewportResize);
   }
 
@@ -407,8 +401,7 @@ class PhotoLibrary extends HTMLElement {
   }
 
   columnLimit() {
-    const height = document.documentElement.clientHeight - this.header.offsetHeight;
-    return maxGalleryColumns(this.state.page.photos.length, this.grid.clientWidth, height);
+    return maxGalleryColumns(this.state.page.photos.length, this.grid.clientWidth, document.documentElement.clientHeight);
   }
 
   setColumns(columns) {
@@ -438,8 +431,7 @@ class PhotoLibrary extends HTMLElement {
         this.grid.style.setProperty('--leading-column', offset + 1);
       }
       const bounds = anchor.getBoundingClientRect();
-      const centerY = (this.header.getBoundingClientRect().bottom + height) / 2;
-      window.scrollBy(0, bounds.top + bounds.height / 2 - centerY);
+      window.scrollBy(0, bounds.top + bounds.height / 2 - height / 2);
     }
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     this.gridAnimations = visible.map(([tile, before]) => {
@@ -1083,7 +1075,7 @@ class PhotoLibrary extends HTMLElement {
       pinch = {
         initial: Math.max(1, distance(event.touches)),
         start: center, ratio: 1, columns: this.columns, maxColumns: this.maxColumns, anchor, origin,
-        viewportCenter: { x: document.documentElement.clientWidth / 2, y: (this.header.getBoundingClientRect().bottom + window.innerHeight) / 2 },
+        viewportCenter: { x: document.documentElement.clientWidth / 2, y: window.innerHeight / 2 },
       };
       this.gridPinching = true;
       this.grid.classList.toggle('pinching', Boolean(anchor));

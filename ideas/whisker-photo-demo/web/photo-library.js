@@ -317,12 +317,13 @@ class PhotoLibrary extends HTMLElement {
 
   updateFloatingActions() {
     const page = document.scrollingElement;
-    const scrollTop = Math.max(0, Math.min(window.scrollY, page.scrollHeight - page.clientHeight));
+    const scrollEnd = page.scrollHeight - page.clientHeight;
+    const scrollTop = Math.max(0, Math.min(window.scrollY, scrollEnd));
     if (this.libraryActions.hidden || this.gridPinching || this.dialog.open || this.sheet.open) {
       this.actionsScrollAnchor = scrollTop;
       return;
     }
-    if (scrollTop <= 12 || this.libraryActions.querySelector(':focus-visible')) {
+    if (scrollTop <= 12 || scrollEnd - scrollTop <= 2 || this.libraryActions.querySelector(':focus-visible')) {
       this.showFloatingActions(scrollTop);
       return;
     }

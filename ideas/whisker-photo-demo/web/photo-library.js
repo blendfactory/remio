@@ -51,32 +51,34 @@ class PhotoLibrary extends HTMLElement {
     const root = this.attachShadow({ mode: 'open' });
     root.innerHTML = `
       <link rel="stylesheet" href="${new URL('./photo-library.css', import.meta.url)}">
-      <header class="library-header">
-        <h1>Remio</h1>
-        <div class="library-actions">
-          <button id="search-toggle" class="icon" type="button" aria-label="検索" aria-controls="search-form" aria-expanded="false">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg>
-          </button>
-          <details class="display-options">
-            <summary class="icon" aria-label="表示設定">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg>
-            </summary>
-            <div id="density" role="group" aria-label="一覧の列数"></div>
-          </details>
-          <button id="pick" class="icon primary" type="button" aria-label="写真を追加">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-          </button>
-        </div>
-        <form id="search-form" role="search" hidden>
-          <input type="search" aria-label="写真名で検索" placeholder="写真名で検索" maxlength="120">
-          <button type="submit">検索</button>
-        </form>
-      </header>
-      <main>
-        <div class="grid"></div>
-        <p id="notice" class="status" role="status"></p>
-        <button id="more" type="button" hidden>もっと見る</button>
-      </main>
+      <div class="library-scroll">
+        <header class="library-header">
+          <h1>Remio</h1>
+          <div class="library-actions">
+            <button id="search-toggle" class="icon" type="button" aria-label="検索" aria-controls="search-form" aria-expanded="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg>
+            </button>
+            <details class="display-options">
+              <summary class="icon" aria-label="表示設定">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg>
+              </summary>
+              <div id="density" role="group" aria-label="一覧の列数"></div>
+            </details>
+            <button id="pick" class="icon primary" type="button" aria-label="写真を追加">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+          </div>
+          <form id="search-form" role="search" hidden>
+            <input type="search" aria-label="写真名で検索" placeholder="写真名で検索" maxlength="120">
+            <button type="submit">検索</button>
+          </form>
+        </header>
+        <main>
+          <div class="grid"></div>
+          <p id="notice" class="status" role="status"></p>
+          <button id="more" type="button" hidden>もっと見る</button>
+        </main>
+      </div>
       <dialog id="upload-sheet" aria-labelledby="upload-title">
         <header class="sheet-header">
           <h2 id="upload-title">写真を追加</h2>
@@ -117,6 +119,7 @@ class PhotoLibrary extends HTMLElement {
         <p id="detail-notice" class="status" role="status"></p>
         <p id="download-notice" role="status"></p>
       </dialog>`;
+    this.scroller = root.querySelector('.library-scroll');
     this.grid = root.querySelector('.grid');
     this.dialog = this.get('photo-detail');
     this.sheet = this.get('upload-sheet');
@@ -181,7 +184,7 @@ class PhotoLibrary extends HTMLElement {
     this.paginationObserver = new IntersectionObserver(([entry]) => {
       this.nearEnd = entry.isIntersecting;
       this.loadNearEnd();
-    }, { rootMargin: '120px' });
+    }, { root: this.scroller, rootMargin: '120px' });
     this.paginationObserver.observe(more);
     this.get('close').onclick = () => this.action('close');
     this.dialog.addEventListener('cancel', event => {
@@ -227,7 +230,8 @@ class PhotoLibrary extends HTMLElement {
       this.visible.clear();
       this.tiles.clear();
       this.grid.replaceChildren();
-      this.scrollTop = 0;
+      this.grid.style.removeProperty('--leading-column');
+      this.scroller.scrollTop = 0;
     }
     this.get('notice').textContent = state.notice || (!state.loading && !state.page.photos.length ? '写真がありません' : '');
     this.get('more').hidden = !state.page.more && !state.failed;
@@ -270,13 +274,14 @@ class PhotoLibrary extends HTMLElement {
   setColumns(columns) {
     if (this.columns === columns) return;
     this.columns = columns;
+    this.grid.style.removeProperty('--leading-column');
     this.grid.style.setProperty('--columns', columns);
     this.grid.toggleAttribute('data-dense', columns === 15);
     [...this.get('density').children].forEach((button, i) => button.setAttribute('aria-pressed', String(steps[i] === columns)));
   }
 
-  settleGrid({ anchor, fraction, center, columns }) {
-    const viewport = this.getBoundingClientRect();
+  settleGrid({ anchor, columns, centered }) {
+    const viewport = this.scroller.getBoundingClientRect();
     const visible = [...this.tiles.values()].flatMap(tile => {
       const bounds = tile.getBoundingClientRect();
       return bounds.bottom > viewport.top && bounds.top < viewport.bottom &&
@@ -285,9 +290,17 @@ class PhotoLibrary extends HTMLElement {
     this.grid.style.transform = '';
     this.grid.style.transformOrigin = '';
     this.setColumns(columns);
-    if (anchor?.isConnected) {
+    if (centered && anchor?.isConnected) {
+      // Shift the first row so the target lands in the center column.
+      const index = [...this.grid.children].indexOf(anchor);
+      if (this.grid.children.length >= columns) {
+        const offset = (Math.floor(columns / 2) - index % columns + columns) % columns;
+        this.grid.style.setProperty('--leading-column', offset + 1);
+      }
       const bounds = anchor.getBoundingClientRect();
-      this.scrollTop += bounds.top + bounds.height * fraction - center.y;
+      const header = this.shadowRoot.querySelector('.library-header').getBoundingClientRect();
+      const centerY = (header.bottom + viewport.bottom) / 2;
+      this.scroller.scrollTop += bounds.top + bounds.height / 2 - centerY;
     }
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     this.gridAnimations = visible.map(([tile, before]) => {
@@ -562,33 +575,48 @@ class PhotoLibrary extends HTMLElement {
       this.gridAnimations?.forEach(animation => animation.cancel());
       const center = midpoint(event.touches);
       const anchor = this.shadowRoot.elementFromPoint?.(center.x, center.y)?.closest('.tile') ??
-        event.touches[0].target.closest('.tile');
+        [...this.tiles.values()].reduce((nearest, tile) => {
+          const bounds = tile.getBoundingClientRect();
+          const distance = Math.hypot(center.x - bounds.left - bounds.width / 2, center.y - bounds.top - bounds.height / 2);
+          return !nearest || distance < nearest.distance ? { tile, distance } : nearest;
+        }, null)?.tile;
       const tile = anchor?.getBoundingClientRect();
       const grid = this.grid.getBoundingClientRect();
+      const viewport = this.scroller.getBoundingClientRect();
+      const header = this.shadowRoot.querySelector('.library-header').getBoundingClientRect();
+      const origin = tile ? { x: tile.left + tile.width / 2, y: tile.top + tile.height / 2 } : center;
       pinch = {
         initial: Math.max(1, distance(event.touches)),
-        start: center, center, ratio: 1, columns: this.columns, anchor,
-        fraction: tile?.height ? Math.max(0, Math.min(1, (center.y - tile.top) / tile.height)) : .5,
+        start: center, ratio: 1, columns: this.columns, anchor, origin,
+        viewportCenter: { x: viewport.left + viewport.width / 2, y: (header.bottom + viewport.bottom) / 2 },
       };
       this.gridPinching = true;
-      this.grid.style.transformOrigin = `${center.x - grid.left}px ${center.y - grid.top}px`;
+      this.grid.classList.toggle('pinching', Boolean(anchor));
+      anchor?.classList.add('pinch-target');
+      this.grid.style.transformOrigin = `${origin.x - grid.left}px ${origin.y - grid.top}px`;
     }, { passive: true });
     this.grid.addEventListener('touchmove', event => {
       if (!pinch || event.touches.length !== 2) return;
       if (event.cancelable) event.preventDefault();
-      pinch.center = midpoint(event.touches);
+      const center = midpoint(event.touches);
       pinch.ratio = distance(event.touches) / pinch.initial;
       const scale = Math.max(pinch.columns / 15, Math.min(pinch.columns, pinch.ratio));
-      const x = pinch.center.x - pinch.start.x;
-      const y = pinch.center.y - pinch.start.y;
+      const weight = pinch.anchor ? Math.min(1, Math.abs(Math.log(pinch.ratio)) / .6) : 0;
+      const x = (center.x - pinch.start.x) * (1 - weight) + (pinch.viewportCenter.x - pinch.origin.x) * weight;
+      const y = (center.y - pinch.start.y) * (1 - weight) + (pinch.viewportCenter.y - pinch.origin.y) * weight;
       this.grid.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
     }, { passive: false });
     const finish = event => {
       if (!pinch || (event.type !== 'touchcancel' && event.touches.length >= 2)) return;
       const columns = event.type === 'touchcancel' ? pinch.columns : pinchColumns(pinch.columns, pinch.ratio);
       this.ignoreClicksUntil = performance.now() + 350;
-      if (this.grid.style.transform) this.settleGrid({ ...pinch, columns });
+      if (this.grid.style.transform) this.settleGrid({
+        anchor: pinch.anchor, columns,
+        centered: event.type !== 'touchcancel' && Math.abs(Math.log(pinch.ratio)) >= .12,
+      });
       else this.grid.style.transformOrigin = '';
+      this.grid.classList.remove('pinching');
+      pinch.anchor?.classList.remove('pinch-target');
       if (columns !== pinch.columns) this.action('columns', String(columns));
       pinch = null;
       this.gridPinching = false;

@@ -1,11 +1,15 @@
 :host {
   display: block;
-  overflow: auto;
-  overflow-x: hidden;
   background: #f8f8f5;
   color: #212b23;
   font: 15px/1.45 system-ui, sans-serif;
   color-scheme: light;
+}
+.library-scroll {
+  height: 100%;
+  overflow: hidden auto;
+  -webkit-overflow-scrolling: touch;
+  scroll-padding-top: calc(64px + env(safe-area-inset-top));
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -138,6 +142,12 @@ input[type=search] {
   margin-bottom: 12px;
 }
 .grid[data-dense] { gap: 1px; }
+.grid .tile:first-child { grid-column-start: var(--leading-column, auto); }
+.grid.pinching .tile:not(.pinch-target) { opacity: .35; }
+.grid.pinching .pinch-target { z-index: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .tile { transition: opacity 120ms ease; }
+}
 .tile {
   display: grid;
   place-items: center;

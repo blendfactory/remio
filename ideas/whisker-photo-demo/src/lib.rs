@@ -167,7 +167,7 @@ pub fn app() -> Element {
 
     render! {
         View(style: Css::new().display_flex().flex_direction(FlexDirection::Column)
-            .width(percent(100)).height(percent(100)).background_color(Color::hex(0xf8f8f5))) {
+            .width(percent(100)).height(percent(100))) {
             NativeLibrary(
                 state: state,
                 style: Css::new().width(percent(100)).flex_grow(1.0).flex_basis(px(0)).min_height(px(0)),

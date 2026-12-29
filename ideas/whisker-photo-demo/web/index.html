@@ -3,12 +3,20 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="theme-color" content="#f8f8f5">
+    <meta name="theme-color" content="#1b2a22">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <link rel="icon" href="data:,">
     <title>Remio — 写真ライブラリ</title>
     <style>
-      html, body { margin: 0; height: 100%; background: #f8f8f5; }
-      #whisker-root { width: 100%; height: 100%; }
+      html {
+        --library-background: #1b2a22;
+        --library-header-height: calc(64px + env(safe-area-inset-top));
+        background: var(--library-background);
+        color-scheme: dark;
+      }
+      body { margin: 0; background: var(--library-background); }
+      #whisker-root { width: 100%; height: 100vh; height: 100dvh; }
     </style>
   </head>
   <body>

@@ -54,30 +54,34 @@ class PhotoLibrary extends HTMLElement {
       <div class="library-scroll">
         <header class="library-header">
           <h1>Remio</h1>
-          <div class="library-actions">
-            <button id="search-toggle" class="icon" type="button" aria-label="検索" aria-controls="search-form" aria-expanded="false">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg>
-            </button>
-            <details class="display-options">
-              <summary class="icon" aria-label="表示設定">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg>
-              </summary>
-              <div id="density" role="group" aria-label="一覧の列数"></div>
-            </details>
-            <button id="pick" class="icon primary" type="button" aria-label="写真を追加">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-            </button>
-          </div>
-          <form id="search-form" role="search" hidden>
-            <input type="search" aria-label="写真名で検索" placeholder="写真名で検索" maxlength="120">
-            <button type="submit">検索</button>
-          </form>
+          <button id="select-mode" class="glass" type="button" aria-pressed="false">選択</button>
         </header>
         <main>
           <div class="grid"></div>
           <p id="notice" class="status" role="status"></p>
           <button id="more" type="button" hidden>もっと見る</button>
         </main>
+      </div>
+      <div class="library-tools">
+        <div id="library-actions" class="glass floating-actions" aria-label="ライブラリの操作">
+          <button id="search-toggle" class="icon" type="button" aria-label="検索" aria-controls="search-form" aria-expanded="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg>
+          </button>
+          <button id="pick" class="icon" type="button" aria-label="写真を登録">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </div>
+        <div id="selection-actions" class="glass" hidden>
+          <span id="selection-count" role="status"></span>
+          <button id="review-selection" type="button">選択項目を表示</button>
+        </div>
+        <form id="search-form" class="glass" role="search" hidden>
+          <input type="search" aria-label="写真名で検索" placeholder="写真名で検索" maxlength="120">
+          <button type="submit">検索</button>
+          <button id="close-search" class="icon" type="button" aria-label="検索を閉じる">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+          </button>
+        </form>
       </div>
       <dialog id="upload-sheet" aria-labelledby="upload-title">
         <header class="sheet-header">
@@ -178,6 +182,7 @@ class PhotoLibrary extends HTMLElement {
       },
     });
     this.tiles = new Map();
+    this.selectedPhotos = new Set();
     this.stripTiles = new Map();
     this.queueRows = new Map();
     this.visible = new Set();
@@ -193,26 +198,53 @@ class PhotoLibrary extends HTMLElement {
     const form = this.get('search-form');
     const search = form.querySelector('input');
     const searchToggle = this.get('search-toggle');
+    const tools = form.parentElement;
+    const viewport = window.visualViewport;
+    const positionSearch = () => {
+      const offset = viewport ? Math.max(0, innerHeight - viewport.height - viewport.offsetTop) : 0;
+      tools.style.setProperty('--keyboard-offset', `${offset}px`);
+    };
     const setSearchOpen = open => {
       form.hidden = !open;
       searchToggle.setAttribute('aria-expanded', String(open));
-      if (open) search.focus();
+      this.get('library-actions').hidden = open;
+      if (open) {
+        viewport?.addEventListener('resize', positionSearch);
+        viewport?.addEventListener('scroll', positionSearch);
+        positionSearch();
+        search.focus();
+      } else {
+        viewport?.removeEventListener('resize', positionSearch);
+        viewport?.removeEventListener('scroll', positionSearch);
+        tools.style.removeProperty('--keyboard-offset');
+        searchToggle.focus({ preventScroll: true });
+      }
     };
-    searchToggle.onclick = () => setSearchOpen(form.hidden);
+    searchToggle.onclick = () => setSearchOpen(true);
+    this.get('close-search').onclick = () => setSearchOpen(false);
     form.addEventListener('submit', event => {
       event.preventDefault();
       this.action('search', search.value);
       setSearchOpen(false);
-      searchToggle.focus({ preventScroll: true });
     });
     form.addEventListener('keydown', event => {
       if (event.key !== 'Escape') return;
+      event.preventDefault();
       setSearchOpen(false);
-      searchToggle.focus();
     });
     search.addEventListener('input', () => {
       if (!search.value) this.action('search', '');
     });
+    this.get('select-mode').onclick = () => {
+      if (!form.hidden) setSearchOpen(false);
+      this.setSelectionMode(!this.selecting);
+    };
+    this.get('review-selection').onclick = () => {
+      const selected = this.state.page.photos.filter(photo => this.selectedPhotos.has(photo.id));
+      if (!selected.length) return;
+      this.reviewPhotos = selected;
+      this.action('select', selected[0].id);
+    };
     const pickFiles = () => document.getElementById('photo-file').click();
     this.get('pick').onclick = () => {
       if (this.state?.uploads.some(entry => entry.status !== 'saved')) this.openSheet();
@@ -252,18 +284,6 @@ class PhotoLibrary extends HTMLElement {
     });
     this.get('photo-info').addEventListener('close', () => { this.infoRequest = null; });
     this.get('retry-image').onclick = () => this.showDetail(this.photo);
-    for (const columns of steps) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = `${columns}列`;
-      button.onclick = () => {
-        const menu = this.get('density').parentElement;
-        menu.open = false;
-        menu.querySelector('summary').focus({ preventScroll: true });
-        this.action('columns', String(columns));
-      };
-      this.get('density').append(button);
-    }
     this.installGridPinch();
   }
 
@@ -313,6 +333,8 @@ class PhotoLibrary extends HTMLElement {
       this.stripSelection = null;
       this.grid.style.removeProperty('--leading-column');
       this.scroller.scrollTop = 0;
+      this.reviewPhotos = null;
+      this.setSelectionMode(false);
     }
     this.get('notice').textContent = state.notice || (!state.loading && !state.page.photos.length ? '写真がありません' : '');
     this.get('more').hidden = !state.page.more && !state.failed;
@@ -329,8 +351,9 @@ class PhotoLibrary extends HTMLElement {
     }
     const photo = state.page.photos[state.selected];
     this.get('delete').hidden = !state.page.can_delete;
-    this.renderFilmstrip(state);
-    const atEnd = photo && state.selected === state.page.photos.length - 1;
+    if (!photo) this.reviewPhotos = null;
+    this.renderFilmstrip(this.detailState());
+    const atEnd = !this.reviewPhotos && photo && state.selected === state.page.photos.length - 1;
     this.get('detail-notice').textContent = atEnd && (state.loading || state.failed) ? state.notice : '';
     if (photo?.id !== this.photo?.id) this.showDetail(photo);
     this.renderNeighbors();
@@ -340,7 +363,8 @@ class PhotoLibrary extends HTMLElement {
 
   loadNearEnd() {
     if (this.autoLoadingScheduled) return;
-    const closeToEnd = ({ selected, page }) => selected == null ? this.nearEnd : selected + 2 >= page.photos.length;
+    const closeToEnd = ({ selected, page }) =>
+      selected == null ? this.nearEnd : !this.reviewPhotos && selected + 2 >= page.photos.length;
     if (!this.state || !closeToEnd(this.state)) return;
     this.autoLoadingScheduled = true;
     // Render callbacks may run while Whisker is applying a DOM update.
@@ -361,7 +385,6 @@ class PhotoLibrary extends HTMLElement {
     this.grid.style.removeProperty('--leading-column');
     this.grid.style.setProperty('--columns', columns);
     this.grid.toggleAttribute('data-dense', columns === 15);
-    [...this.get('density').children].forEach((button, i) => button.setAttribute('aria-pressed', String(steps[i] === columns)));
   }
 
   settleGrid({ anchor, columns, centered }) {
@@ -470,13 +493,56 @@ class PhotoLibrary extends HTMLElement {
     const title = document.createElement('span');
     title.textContent = photo.title;
     tile.append(title);
+    if (this.selecting) tile.setAttribute('aria-pressed', 'false');
     tile.onclick = () => {
-      if (performance.now() >= (this.ignoreClicksUntil || 0)) this.action('select', photo.id);
+      if (performance.now() < (this.ignoreClicksUntil || 0)) return;
+      if (this.selecting) this.togglePhotoSelection(tile);
+      else this.action('select', photo.id);
     };
     tile.photo = photo;
     this.grid.append(tile);
     this.tiles.set(photo.id, tile);
     if (photo.mime !== raw) this.observer.observe(tile);
+  }
+
+  setSelectionMode(selecting) {
+    this.selecting = selecting;
+    this.selectedPhotos.clear();
+    const button = this.get('select-mode');
+    button.textContent = selecting ? '完了' : '選択';
+    button.setAttribute('aria-pressed', String(selecting));
+    for (const tile of this.tiles.values()) {
+      if (selecting) tile.setAttribute('aria-pressed', 'false');
+      else tile.removeAttribute('aria-pressed');
+    }
+    this.get('library-actions').hidden = selecting || !this.get('search-form').hidden;
+    this.get('selection-actions').hidden = !selecting;
+    this.updateSelectionCount();
+  }
+
+  togglePhotoSelection(tile) {
+    const id = tile.photo.id;
+    const checked = !this.selectedPhotos.delete(id);
+    if (checked) this.selectedPhotos.add(id);
+    tile.setAttribute('aria-pressed', String(checked));
+    this.updateSelectionCount();
+  }
+
+  updateSelectionCount() {
+    const count = this.selectedPhotos.size;
+    this.get('selection-count').textContent = `${count}件を選択`;
+    this.get('review-selection').disabled = count === 0;
+  }
+
+  detailState() {
+    if (!this.reviewPhotos) return this.state;
+    const id = this.state.page.photos[this.state.selected]?.id;
+    const selected = this.reviewPhotos.findIndex(photo => photo.id === id);
+    return {
+      ...this.state,
+      page: { ...this.state.page, photos: this.reviewPhotos, more: false },
+      selected: selected < 0 ? null : selected,
+    };
   }
 
   renderFilmstrip({ page, selected }) {
@@ -488,6 +554,16 @@ class PhotoLibrary extends HTMLElement {
       return;
     }
     const strip = this.get('filmstrip');
+    if (this.stripReview !== this.reviewPhotos) {
+      for (const tile of this.stripTiles.values()) {
+        this.observer.unobserve(tile);
+        this.visible.delete(tile);
+      }
+      strip.replaceChildren();
+      this.stripTiles.clear();
+      this.stripSelection = null;
+      this.stripReview = this.reviewPhotos;
+    }
     const active = page.photos[selected].id;
     for (const photo of page.photos) {
       if (this.stripTiles.has(photo.id)) continue;
@@ -642,7 +718,7 @@ class PhotoLibrary extends HTMLElement {
   }
 
   neighborPhoto(direction) {
-    const { selected, page } = this.state;
+    const { selected, page } = this.detailState();
     if (selected == null) return;
     return page.photos[selected + (direction === 'previous' ? -1 : 1)];
   }
@@ -699,14 +775,16 @@ class PhotoLibrary extends HTMLElement {
   }
 
   canNavigate(direction) {
-    const { selected, page, loading } = this.state;
+    const { selected, page, loading } = this.detailState();
     if (selected == null) return false;
     if (direction === 'previous') return selected > 0;
     return selected + 1 < page.photos.length || (page.more && !loading);
   }
 
   navigate(direction) {
-    if (this.canNavigate(direction)) this.action(direction);
+    if (!this.canNavigate(direction)) return;
+    if (this.reviewPhotos) this.action('select', this.neighborPhoto(direction).id);
+    else this.action(direction);
   }
 
   async share() {
@@ -837,7 +915,7 @@ class PhotoLibrary extends HTMLElement {
         tile.scrollIntoView({ block: 'nearest' });
         tile.focus({ preventScroll: true });
       } else {
-        this.get('pick').focus();
+        this.get('select-mode').focus();
       }
       return;
     }

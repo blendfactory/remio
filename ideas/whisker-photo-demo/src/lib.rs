@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
 use web_sys::{Event, HtmlInputElement};
-use whisker::css::FlexDirection;
 use whisker::prelude::*;
 use whisker_web::{
     ModuleDefinition, WebNativeEvent, WebViewDefinition, WhiskerModule, WhiskerValue,
@@ -38,7 +37,8 @@ extern "C" {
 }
 
 struct LibraryView {
-    element: web_sys::Element,
+    placeholder: web_sys::Element,
+    library: web_sys::Element,
     _action: Closure<dyn FnMut(String, String)>,
 }
 
@@ -53,7 +53,11 @@ impl WhiskerModule for LibraryModule {
             WebViewDefinition::new(
                 LIBRARY_VIEW,
                 |document, emitter| {
-                    let element = document.create_element("remio-library")?;
+                    // The visible gallery belongs to the document scroll, outside the Whisker surface.
+                    let library = document
+                        .get_element_by_id("photo-library")
+                        .ok_or_else(|| JsValue::from_str("missing photo library"))?;
+                    let placeholder = document.create_element("div")?;
                     let action = Closure::<dyn FnMut(String, String)>::new(move |name, value| {
                         emitter.emit(WebNativeEvent {
                             event: "action".into(),
@@ -63,19 +67,20 @@ impl WhiskerModule for LibraryModule {
                             ]),
                         });
                     });
-                    bind_library(&element, action.as_ref().unchecked_ref());
+                    bind_library(&library, action.as_ref().unchecked_ref());
                     Ok(LibraryView {
-                        element,
+                        placeholder,
+                        library,
                         _action: action,
                     })
                 },
-                |view| view.element.clone(),
+                |view| view.placeholder.clone(),
             )
             .prop(
                 "state",
                 |view, value| {
                     if let WhiskerValue::String(json) = value {
-                        render_library(&view.element, &json);
+                        render_library(&view.library, &json);
                     }
                     Ok(())
                 },
@@ -166,34 +171,31 @@ pub fn app() -> Element {
     });
 
     render! {
-        View(style: Css::new().display_flex().flex_direction(FlexDirection::Column)
-            .width(percent(100)).height(percent(100))) {
-            NativeLibrary(
-                state: state,
-                style: Css::new().width(percent(100)).flex_grow(1.0).flex_basis(px(0)).min_height(px(0)),
-                on_action: move |event: LibraryEvent| {
-                    let Action { name, value } = event.detail;
-                    match name.as_str() {
-                        "search" => library.search(value),
-                        "retry" => library.retry(),
-                        "more" => library.more(),
-                        "select" => library.select(&value),
-                        "close" => library.close(),
-                        "deleted" => library.photo_deleted(),
-                        "previous" => library.step(false),
-                        "next" => library.step(true),
-                        "columns" => {
-                            if let Ok(columns @ (1 | 3 | 5 | 15)) = value.parse() {
-                                library.columns.set(columns);
-                            }
+        NativeLibrary(
+            state: state,
+            style: Css::new(),
+            on_action: move |event: LibraryEvent| {
+                let Action { name, value } = event.detail;
+                match name.as_str() {
+                    "search" => library.search(value),
+                    "retry" => library.retry(),
+                    "more" => library.more(),
+                    "select" => library.select(&value),
+                    "close" => library.close(),
+                    "deleted" => library.photo_deleted(),
+                    "previous" => library.step(false),
+                    "next" => library.step(true),
+                    "columns" => {
+                        if let Ok(columns @ (1 | 3 | 5 | 15)) = value.parse() {
+                            library.columns.set(columns);
                         }
-                        "remove" => upload.remove(&value),
-                        "save" => upload.save(library),
-                        _ => {}
                     }
-                },
-            )
-        }
+                    "remove" => upload.remove(&value),
+                    "save" => upload.save(library),
+                    _ => {}
+                }
+            },
+        )
     }
 }
 

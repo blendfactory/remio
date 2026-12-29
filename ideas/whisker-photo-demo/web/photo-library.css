@@ -5,11 +5,10 @@
   font: 15px/1.45 system-ui, sans-serif;
   color-scheme: light;
 }
-.library-scroll {
-  height: 100%;
-  overflow: hidden auto;
-  -webkit-overflow-scrolling: touch;
-  scroll-padding-block: var(--library-header-height) calc(74px + env(safe-area-inset-bottom));
+.library-content {
+  min-height: 100dvh;
+  overflow-x: clip;
+  overflow-anchor: none;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -216,6 +215,7 @@ dialog {
   border-radius: 12px;
   color: #212b23;
   background: #fffdf8;
+  overscroll-behavior: contain;
 }
 dialog::backdrop { background: rgb(19 26 22 / .83); }
 dialog .toolbar { justify-content: space-between; }

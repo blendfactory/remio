@@ -14,13 +14,14 @@
         --library-header-height: calc(64px + env(safe-area-inset-top));
         background: var(--library-background);
         color-scheme: dark;
+        scroll-padding-block: var(--library-header-height) calc(74px + env(safe-area-inset-bottom));
       }
       body { margin: 0; background: var(--library-background); }
-      #whisker-root { width: 100%; height: 100vh; height: 100dvh; }
     </style>
   </head>
   <body>
-    <div id="whisker-root"></div>
+    <div id="whisker-root" hidden></div>
+    <remio-library id="photo-library"></remio-library>
     <input id="photo-file" type="file" multiple accept="image/*,image/heic,image/heif,image/heic-sequence,image/heif-sequence,.heic,.heif,.heics,.heifs,.dng" hidden>
     <script type="module">
       import "./photo-upload.js";

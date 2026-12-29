@@ -73,6 +73,14 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
   max-width: calc(100% - 24px);
 }
 .floating-actions, #selection-actions, #search-form { display: flex; align-items: center; gap: 4px; padding: 4px; }
+.floating-actions[inert] {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(16px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .floating-actions { transition: opacity 180ms ease-out, transform 180ms ease-out; }
+}
 .floating-actions .icon, #close-search { background: transparent; }
 .floating-actions .icon:active, #close-search:active { background: rgb(255 255 255 / .16); }
 #selection-actions { gap: 8px; padding-left: 12px; }

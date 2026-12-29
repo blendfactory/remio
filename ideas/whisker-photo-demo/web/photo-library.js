@@ -165,6 +165,8 @@ class PhotoLibrary extends HTMLElement {
       </dialog>`;
     this.grid = root.querySelector('.grid');
     this.onViewportResize = () => this.updateColumns();
+    this.onPageScroll = () => this.updateFloatingActions();
+    this.libraryActions = this.get('library-actions');
     this.dialog = this.get('photo-detail');
     this.sheet = this.get('upload-sheet');
     this.media = root.querySelector('.media');
@@ -214,7 +216,7 @@ class PhotoLibrary extends HTMLElement {
     const setSearchOpen = open => {
       form.hidden = !open;
       searchToggle.setAttribute('aria-expanded', String(open));
-      this.get('library-actions').hidden = open;
+      this.libraryActions.hidden = open;
       if (open) {
         viewport?.addEventListener('resize', positionSearch);
         viewport?.addEventListener('scroll', positionSearch);
@@ -224,6 +226,7 @@ class PhotoLibrary extends HTMLElement {
         viewport?.removeEventListener('resize', positionSearch);
         viewport?.removeEventListener('scroll', positionSearch);
         tools.style.removeProperty('--keyboard-offset');
+        this.showFloatingActions();
         searchToggle.focus({ preventScroll: true });
       }
     };
@@ -295,14 +298,47 @@ class PhotoLibrary extends HTMLElement {
   }
 
   connectedCallback() {
+    this.showFloatingActions();
     window.addEventListener('resize', this.onViewportResize);
+    window.addEventListener('scroll', this.onPageScroll, { passive: true });
   }
 
   disconnectedCallback() {
     window.removeEventListener('resize', this.onViewportResize);
+    window.removeEventListener('scroll', this.onPageScroll);
   }
 
   get(id) { return this.shadowRoot.getElementById(id); }
+
+  showFloatingActions(scrollTop = window.scrollY) {
+    this.actionsScrollAnchor = scrollTop;
+    this.libraryActions.inert = false;
+  }
+
+  updateFloatingActions() {
+    const page = document.scrollingElement;
+    const scrollTop = Math.max(0, Math.min(window.scrollY, page.scrollHeight - page.clientHeight));
+    if (this.libraryActions.hidden || this.gridPinching || this.dialog.open || this.sheet.open) {
+      this.actionsScrollAnchor = scrollTop;
+      return;
+    }
+    if (scrollTop <= 12 || this.libraryActions.querySelector(':focus-visible')) {
+      this.showFloatingActions(scrollTop);
+      return;
+    }
+
+    // Measure from the last reversal so small scroll changes do not flicker.
+    if (this.libraryActions.inert) {
+      this.actionsScrollAnchor = Math.max(this.actionsScrollAnchor, scrollTop);
+      if (this.actionsScrollAnchor - scrollTop >= 16) this.showFloatingActions(scrollTop);
+    } else {
+      this.actionsScrollAnchor = Math.min(this.actionsScrollAnchor, scrollTop);
+      if (scrollTop - this.actionsScrollAnchor >= 28) {
+        this.actionsScrollAnchor = scrollTop;
+        this.libraryActions.inert = true;
+      }
+    }
+  }
 
   bindDetailControl(id, action) {
     const button = this.get(id);
@@ -539,7 +575,8 @@ class PhotoLibrary extends HTMLElement {
       if (selecting) tile.setAttribute('aria-pressed', 'false');
       else tile.removeAttribute('aria-pressed');
     }
-    this.get('library-actions').hidden = selecting || !this.get('search-form').hidden;
+    this.libraryActions.hidden = selecting || !this.get('search-form').hidden;
+    this.showFloatingActions();
     this.get('selection-actions').hidden = !selecting;
     this.updateSelectionCount();
   }

@@ -257,5 +257,5 @@ export function photoGestures(media, frame, {
   media.addEventListener('pointerup', event => finish(event, false));
   media.addEventListener('pointercancel', event => finish(event, true));
   media.addEventListener('lostpointercapture', event => finish(event, true));
-  return { reset, toggleZoom, interruptSwipe, dragOffset: () => drag ?? { x: 0, y: 0 } };
+  return { reset, interruptSwipe, dragOffset: () => drag ?? { x: 0, y: 0 } };
 }

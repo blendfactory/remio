@@ -130,9 +130,26 @@ class PhotoLibrary extends HTMLElement {
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7"/></svg>
           </button>
           <h2 id="photo-title" aria-live="polite"></h2>
-          <button id="zoom" class="icon" type="button" aria-label="拡大" aria-pressed="false">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m14.5 14.5 5 5M7.5 10h5"/></svg>
-          </button>
+          <div class="detail-menu-anchor">
+            <button id="detail-menu-toggle" class="icon liquid-glass-button liquid-glass-button--icon" type="button"
+              aria-label="写真の操作" aria-expanded="false" aria-controls="detail-menu">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></svg>
+            </button>
+            <div id="detail-menu" class="detail-menu" role="group" aria-label="写真の操作" hidden>
+              <button id="share" type="button">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M7 10H5v11h14V10h-2"/></svg>
+                リンクを共有
+              </button>
+              <button id="info" type="button">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 11v5m0-8h.01"/></svg>
+                写真の情報
+              </button>
+              <button id="delete" type="button" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg>
+                写真を削除
+              </button>
+            </div>
+          </div>
         </header>
         <div class="media" tabindex="0" role="group" aria-label="写真表示。スペースキーで操作ボタンの表示を切り替え">
           <div class="photo-track">
@@ -147,17 +164,6 @@ class PhotoLibrary extends HTMLElement {
         </div>
         <footer class="detail-footer">
           <div id="filmstrip" class="filmstrip" role="group" aria-label="画像一覧"></div>
-          <div class="photo-controls">
-            <button id="share" class="icon" type="button" aria-label="写真のリンクを共有">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M7 10H5v11h14V10h-2"/></svg>
-            </button>
-            <button id="info" class="icon" type="button" aria-label="写真の情報">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 11v5m0-8h.01"/></svg>
-            </button>
-            <button id="delete" class="icon" type="button" aria-label="写真を削除" hidden>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg>
-            </button>
-          </div>
           <p id="detail-notice" class="status" role="status"></p>
           <p id="share-notice" role="status"></p>
           <input id="share-link" type="url" aria-label="写真のURL" readonly hidden>
@@ -191,6 +197,8 @@ class PhotoLibrary extends HTMLElement {
     this.onPhotoLocation = () => this.followPhotoLocation();
     this.media = root.querySelector('.media');
     this.detailControls = [root.querySelector('.detail-header'), root.querySelector('.detail-footer')];
+    this.detailMenu = this.get('detail-menu');
+    this.detailMenuToggle = this.get('detail-menu-toggle');
     this.track = root.querySelector('.photo-track');
     this.frame = this.track.querySelector('.current');
     this.neighborFrames = {
@@ -205,19 +213,20 @@ class PhotoLibrary extends HTMLElement {
       hasNeighbor: direction => Boolean(this.neighborPhoto(direction)),
       swipeProgress: (progress, smooth) => this.followDetailSwipe(progress, smooth),
       action: direction => direction === 'close' ? this.closeDetail() : this.navigate(direction),
-      tapPhoto: () => this.toggleDetailControls(),
+      tapPhoto: () => {
+        if (this.detailMenu.hidden) this.toggleDetailControls();
+        else this.setDetailMenuOpen(false, true);
+      },
       hideControls: hidden => {
         this.gestureHidesControls = hidden;
         this.updateDetailControls();
       },
       zoomChanged: enlarged => {
-        const zoom = this.get('zoom');
-        if ((zoom.getAttribute('aria-pressed') === 'true') !== enlarged) {
+        if (this.detailEnlarged !== enlarged) {
+          this.detailEnlarged = enlarged;
           this.zoomHidesControls = enlarged;
           this.updateDetailControls();
         }
-        zoom.setAttribute('aria-pressed', String(enlarged));
-        zoom.setAttribute('aria-label', enlarged ? '縮小' : '拡大');
       },
     });
     this.tiles = new Map();
@@ -293,7 +302,6 @@ class PhotoLibrary extends HTMLElement {
     this.get('pick-more').onclick = pickFiles;
     this.get('close-upload').onclick = () => this.sheet.close();
     this.get('save').onclick = () => this.action('save');
-    this.bindDetailControl('zoom', () => this.gestures.toggleZoom());
     const more = this.get('more');
     more.onclick = () => this.action(this.state.failed ? 'retry' : 'more');
     this.paginationObserver = new IntersectionObserver(([entry]) => {
@@ -304,10 +312,24 @@ class PhotoLibrary extends HTMLElement {
     this.bindDetailControl('close', () => this.closeDetail());
     this.dialog.addEventListener('cancel', event => {
       event.preventDefault();
+      if (!this.detailMenu.hidden) {
+        this.setDetailMenuOpen(false, true);
+        return;
+      }
       this.gestures.interruptSwipe();
       this.closeDetail();
     });
     this.dialog.addEventListener('keydown', event => {
+      if (!this.detailMenu.hidden && event.key === 'Escape') {
+        event.preventDefault();
+        this.setDetailMenuOpen(false, true);
+        return;
+      }
+      if (!this.detailMenu.hidden && event.key === 'Tab') {
+        const last = [...this.detailMenu.querySelectorAll('button:not([hidden])')].at(-1);
+        const boundary = event.shiftKey ? this.detailMenuToggle : last;
+        if (this.shadowRoot.activeElement === boundary) this.setDetailMenuOpen(false, true);
+      }
       const direction = { ArrowLeft: 'previous', ArrowRight: 'next' }[event.key];
       if (direction && !event.altKey && !event.metaKey && !event.ctrlKey) {
         event.preventDefault();
@@ -319,9 +341,17 @@ class PhotoLibrary extends HTMLElement {
       event.preventDefault();
       this.toggleDetailControls();
     });
-    this.bindDetailControl('share', () => this.share());
-    this.bindDetailControl('info', () => this.showInfo());
-    this.bindDetailControl('delete', () => this.confirmDelete());
+    this.bindDetailControl('detail-menu-toggle', () => {
+      this.setDetailMenuOpen(this.detailMenu.hidden, true);
+    });
+    this.bindDetailControl('share', () => this.runDetailMenuAction(() => this.share()));
+    this.bindDetailControl('info', () => this.runDetailMenuAction(() => this.showInfo()));
+    this.bindDetailControl('delete', () => this.runDetailMenuAction(() => this.confirmDelete()));
+    this.dialog.addEventListener('click', event => {
+      if (!this.detailMenu.hidden && !event.target.closest('.detail-menu-anchor, .media')) {
+        this.setDetailMenuOpen(false);
+      }
+    });
     this.installFilmstripScroll();
     this.get('confirm-delete').onclick = () => this.deleteSelected();
     this.get('delete-confirmation').addEventListener('cancel', event => {
@@ -416,6 +446,21 @@ class PhotoLibrary extends HTMLElement {
     this.updateDetailControls();
   }
 
+  setDetailMenuOpen(open, focus = false) {
+    if (this.detailMenu.hidden === !open) return;
+    this.detailMenu.hidden = !open;
+    this.detailMenuToggle.setAttribute('aria-expanded', String(open));
+    if (focus) {
+      const target = open ? this.get('share') : this.detailMenuToggle;
+      target.focus({ preventScroll: true });
+    }
+  }
+
+  runDetailMenuAction(action) {
+    this.setDetailMenuOpen(false, true);
+    action();
+  }
+
   updateDetailControls() {
     const hidden = Boolean(this.detailControlsHidden || this.zoomHidesControls || this.gestureHidesControls);
     this.dialog.toggleAttribute('data-controls-hidden', hidden);
@@ -423,6 +468,7 @@ class PhotoLibrary extends HTMLElement {
       if (hidden && controls.contains(this.shadowRoot.activeElement)) this.media.focus({ preventScroll: true });
       controls.inert = hidden;
     }
+    if (hidden) this.setDetailMenuOpen(false);
   }
 
   showFloatingActions(scrollTop = window.scrollY) {
@@ -808,6 +854,7 @@ class PhotoLibrary extends HTMLElement {
   }
 
   followDetailSwipe(progress, smooth) {
+    if (progress) this.setDetailMenuOpen(false, true);
     const tile = this.stripTiles.get(this.stripSelection);
     if (!tile || this.stripScrubbing) return;
     const strip = this.get('filmstrip');
@@ -1109,6 +1156,7 @@ class PhotoLibrary extends HTMLElement {
 
   async showDetail(photo) {
     const request = ++this.imageRequest;
+    this.setDetailMenuOpen(false, this.detailMenu.contains(this.shadowRoot.activeElement));
     this.photoLoad?.abort();
     this.deferredDetail = null;
     if (this.photoUrl) URL.revokeObjectURL(this.photoUrl);

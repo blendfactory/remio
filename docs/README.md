@@ -3,6 +3,7 @@
 This directory is the product and engineering source of truth. Documents distinguish agreed requirements and decisions from explicitly marked open questions.
 
 - [Product overview and glossary](product-overview.md)
+- [Brand identity and palette](brand.md)
 - [Requirements](requirements.md)
 - [Screen map](screens.md)
 - [Data model](data-model.md)

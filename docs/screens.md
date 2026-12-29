@@ -45,6 +45,8 @@ Authenticated
 
 ### Browse photos
 
+Use the [Remio brand mark](brand.md) above the photo grid and the brand palette for the library controls and surfaces.
+
 1. Pinch the photo grid to change its density while keeping the photo under the gesture in view.
 2. Tap a photo to open its detail. Swipe horizontally to move between adjacent photos.
 3. Pinch or double-tap to zoom, and drag to inspect the zoomed photo.

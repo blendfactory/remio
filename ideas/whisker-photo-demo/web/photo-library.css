@@ -77,6 +77,11 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
   padding-inline: 14px;
   text-shadow: 0 1px 3px rgb(0 0 0 / .65);
 }
+.tile, .media, .photo-frame img, .filmstrip {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
 #select-mode[aria-pressed=true] { --glass-fill: rgb(220 235 226 / .86); color: #183528; text-shadow: none; }
 #select-mode, .library-tools {
   position: fixed;
@@ -290,8 +295,6 @@ dialog .toolbar { justify-content: space-between; }
   width: 100%;
   height: 100%;
   object-fit: contain;
-  user-select: none;
-  -webkit-user-select: none;
 }
 .media-feedback { position: relative; padding: 8px; text-align: center; pointer-events: none; }
 .media-feedback button { pointer-events: auto; }

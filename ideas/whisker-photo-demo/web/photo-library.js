@@ -294,6 +294,9 @@ class PhotoLibrary extends HTMLElement {
     });
     this.get('photo-info').addEventListener('close', () => { this.infoRequest = null; });
     this.get('retry-image').onclick = () => this.showDetail(this.photo);
+    for (const surface of [this.grid, this.media, this.get('filmstrip')]) {
+      surface.addEventListener('contextmenu', event => event.preventDefault());
+    }
     this.installGridPinch();
   }
 

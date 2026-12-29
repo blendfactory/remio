@@ -21,7 +21,7 @@ const point = event => ({ x: event.clientX, y: event.clientY });
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const midpoint = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 
-export function photoGestures(media, frame, { imageBounds, canNavigate, action, zoomChanged }) {
+export function photoGestures(media, frame, { track, slideGap, imageBounds, canNavigate, hasNeighbor, action, zoomChanged }) {
   const fingers = new Map();
   const neutral = { scale: 1, x: 0, y: 0 };
   let zoom = neutral;
@@ -29,6 +29,10 @@ export function photoGestures(media, frame, { imageBounds, canNavigate, action, 
   let tap;
   let animation;
   let drag;
+  let pageTurn;
+
+  const canAnimate = () => !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const move = (x, y) => `translate3d(${x}px, ${y}px, 0)`;
 
   function zoomTo(next) {
     const image = imageBounds();
@@ -54,11 +58,12 @@ export function photoGestures(media, frame, { imageBounds, canNavigate, action, 
 
   function settle() {
     if (!drag) return;
-    const from = frame.style.transform;
-    frame.style.transform = '';
-    if (frame.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const layer = drag.horizontal ? track : frame;
+    const from = layer.style.transform;
+    layer.style.transform = '';
+    if (layer.animate && canAnimate()) {
       animation?.cancel();
-      animation = frame.animate([{ transform: from }, { transform: 'none' }], {
+      animation = layer.animate([{ transform: from }, { transform: 'none' }], {
         duration: 150, easing: 'ease-out',
       });
     }
@@ -66,22 +71,25 @@ export function photoGestures(media, frame, { imageBounds, canNavigate, action, 
   }
 
   function reset() {
+    pageTurn?.cancel();
+    pageTurn = null;
     fingers.clear();
     gesture = tap = drag = null;
     animation?.cancel();
     zoom = neutral;
     frame.style.transform = '';
+    track.style.transform = '';
     zoomChanged(false);
   }
 
   media.addEventListener('pointerdown', event => {
-    if (event.button !== 0 || event.target.closest('button')) return;
+    if (pageTurn || event.button !== 0 || event.target.closest('button')) return;
     animation?.cancel();
     const current = point(event);
     fingers.set(event.pointerId, current);
     media.setPointerCapture(event.pointerId);
     if (fingers.size === 1) {
-      gesture = { start: current, startZoom: zoom };
+      gesture = { start: current, startZoom: zoom, slideWidth: media.clientWidth + slideGap() };
     } else if (fingers.size === 2) {
       settle();
       animation?.cancel();
@@ -124,13 +132,44 @@ export function photoGestures(media, frame, { imageBounds, canNavigate, action, 
     if (!gesture.axis && Math.hypot(dx, dy) >= 9) {
       gesture.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
     }
-    if (!gesture.axis || !imageBounds()) return;
+    if (!gesture.axis || (gesture.axis === 'y' && !imageBounds())) return;
     const horizontal = gesture.axis === 'x';
-    const x = horizontal ? dx * (canNavigate(dx < 0 ? 'next' : 'previous') ? 1 : .25) : 0;
+    const width = gesture.slideWidth;
+    const x = horizontal ? clamp(dx * (hasNeighbor(dx < 0 ? 'next' : 'previous') ? 1 : .25), -width, width) : 0;
     const y = horizontal ? 0 : dy * (dy > 0 ? .75 : .2);
-    drag = { x, y };
-    frame.style.transform = `translate(${x}px, ${y}px)`;
+    drag = { x, y, horizontal, width };
+    (horizontal ? track : frame).style.transform = move(x, y);
   });
+
+  function turnPage(direction) {
+    if (!drag?.horizontal || !hasNeighbor(direction) || !track.animate || !canAnimate()) {
+      settle();
+      action(direction);
+      return;
+    }
+    const left = direction === 'next' ? -1 : 1;
+    const destination = move(left * drag.width, 0);
+    const turn = pageTurn = track.animate([
+      { transform: track.style.transform },
+      { transform: destination },
+    ], { duration: 180, easing: 'cubic-bezier(.2,.7,.25,1)', fill: 'forwards' });
+    turn.finished.then(() => {
+      if (pageTurn === turn) action(direction);
+    }, () => {});
+  }
+
+  function interruptSwipe() {
+    if (!drag?.horizontal && !pageTurn) return false;
+    fingers.clear();
+    gesture = tap = null;
+    if (pageTurn) {
+      track.style.transform = getComputedStyle(track).transform;
+      pageTurn.cancel();
+      pageTurn = null;
+    }
+    settle();
+    return true;
+  }
 
   function finish(event, cancelled) {
     if (!fingers.delete(event.pointerId)) return;
@@ -147,8 +186,8 @@ export function photoGestures(media, frame, { imageBounds, canNavigate, action, 
       const direction = active.startZoom.scale === 1 ? swipeAction(dx, dy) : undefined;
       if (direction && (direction === 'close' || canNavigate(direction))) {
         tap = null;
-        if (direction !== 'close') settle();
-        action(direction);
+        if (direction === 'close') action(direction);
+        else turnPage(direction);
         return;
       }
       if (Math.hypot(dx, dy) < 9 && imageBounds()) {
@@ -168,5 +207,5 @@ export function photoGestures(media, frame, { imageBounds, canNavigate, action, 
   media.addEventListener('pointerup', event => finish(event, false));
   media.addEventListener('pointercancel', event => finish(event, true));
   media.addEventListener('lostpointercapture', event => finish(event, true));
-  return { reset, toggleZoom, dragOffset: () => drag ?? { x: 0, y: 0 } };
+  return { reset, toggleZoom, interruptSwipe, dragOffset: () => drag ?? { x: 0, y: 0 } };
 }

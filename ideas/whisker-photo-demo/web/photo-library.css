@@ -226,7 +226,11 @@ dialog .toolbar { justify-content: space-between; }
   overscroll-behavior: contain;
 }
 .media p { padding: 14px; text-align: center; }
+.photo-track { --slide-gap: 16px; position: absolute; inset: 0; pointer-events: none; }
 .photo-frame { position: absolute; inset: 0; pointer-events: none; }
+.photo-frame.adjacent { width: 100%; right: auto; }
+.photo-frame.previous { left: calc(-100% - var(--slide-gap)); }
+.photo-frame.next { left: calc(100% + var(--slide-gap)); }
 .photo-frame.leaving { visibility: hidden; }
 .photo-frame :is(img, canvas) {
   display: block;
@@ -242,15 +246,23 @@ dialog .toolbar { justify-content: space-between; }
 .media-feedback button { pointer-events: auto; }
 .detail-footer { padding: 8px 0 10px; }
 .filmstrip {
+  --thumb-width: 42px;
+  --thumb-gap: 5px;
   display: flex;
-  gap: 5px;
-  padding: 3px 14px;
+  gap: var(--thumb-gap);
+  padding-block: 3px;
   overflow-x: auto;
+  scroll-snap-type: x mandatory;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
 }
+.filmstrip::before, .filmstrip::after {
+  content: "";
+  flex: 0 0 max(0px, calc(50% - var(--thumb-width) / 2 - var(--thumb-gap)));
+}
 .filmstrip button {
-  flex: 0 0 42px;
+  flex: 0 0 var(--thumb-width);
+  scroll-snap-align: center;
   height: 44px;
   padding: 0;
   overflow: hidden;

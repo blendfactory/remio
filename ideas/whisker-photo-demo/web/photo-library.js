@@ -104,12 +104,16 @@ class PhotoLibrary extends HTMLElement {
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7"/></svg>
           </button>
           <h2 id="photo-title" aria-live="polite"></h2>
-          <button id="zoom" class="icon" type="button" aria-label="拡大" aria-pressed="false" disabled>
+          <button id="zoom" class="icon" type="button" aria-label="拡大" aria-pressed="false">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m14.5 14.5 5 5M7.5 10h5"/></svg>
           </button>
         </header>
         <div class="media">
-          <div class="photo-frame"></div>
+          <div class="photo-track">
+            <div class="photo-frame adjacent previous" aria-hidden="true"></div>
+            <div class="photo-frame current"></div>
+            <div class="photo-frame adjacent next" aria-hidden="true"></div>
+          </div>
           <div class="media-feedback">
             <p id="media-notice" role="status"></p>
             <button id="retry-image" type="button" hidden>画像を再試行</button>
@@ -153,10 +157,18 @@ class PhotoLibrary extends HTMLElement {
     this.dialog = this.get('photo-detail');
     this.sheet = this.get('upload-sheet');
     this.media = root.querySelector('.media');
-    this.frame = root.querySelector('.photo-frame');
+    this.track = root.querySelector('.photo-track');
+    this.frame = this.track.querySelector('.current');
+    this.neighborFrames = {
+      previous: this.track.querySelector('.previous'),
+      next: this.track.querySelector('.next'),
+    };
     this.gestures = photoGestures(this.media, this.frame, {
+      track: this.track,
+      slideGap: () => parseFloat(getComputedStyle(this.track).getPropertyValue('--slide-gap')),
       imageBounds: () => this.detailBounds(this.frame.firstElementChild),
       canNavigate: direction => this.canNavigate(direction),
+      hasNeighbor: direction => Boolean(this.neighborPhoto(direction)),
       action: direction => direction === 'close' ? this.action('close') : this.navigate(direction),
       zoomChanged: enlarged => {
         const zoom = this.get('zoom');
@@ -208,7 +220,7 @@ class PhotoLibrary extends HTMLElement {
     this.get('pick-more').onclick = pickFiles;
     this.get('close-upload').onclick = () => this.sheet.close();
     this.get('save').onclick = () => this.action('save');
-    this.get('zoom').onclick = () => this.gestures.toggleZoom();
+    this.bindDetailControl('zoom', () => this.gestures.toggleZoom());
     const more = this.get('more');
     more.onclick = () => this.action(this.state.failed ? 'retry' : 'more');
     this.paginationObserver = new IntersectionObserver(([entry]) => {
@@ -216,9 +228,10 @@ class PhotoLibrary extends HTMLElement {
       this.loadNearEnd();
     }, { root: this.scroller, rootMargin: '120px' });
     this.paginationObserver.observe(more);
-    this.get('close').onclick = () => this.action('close');
+    this.bindDetailControl('close', () => this.action('close'));
     this.dialog.addEventListener('cancel', event => {
       event.preventDefault();
+      this.gestures.interruptSwipe();
       this.action('close');
     });
     this.dialog.addEventListener('keydown', event => {
@@ -228,9 +241,10 @@ class PhotoLibrary extends HTMLElement {
         this.navigate(direction);
       }
     });
-    this.get('share').onclick = () => this.share();
-    this.get('info').onclick = () => this.showInfo();
-    this.get('delete').onclick = () => this.confirmDelete();
+    this.bindDetailControl('share', () => this.share());
+    this.bindDetailControl('info', () => this.showInfo());
+    this.bindDetailControl('delete', () => this.confirmDelete());
+    this.installFilmstripScroll();
     this.get('confirm-delete').onclick = () => this.deleteSelected();
     this.get('delete-confirmation').addEventListener('cancel', event => {
       if (this.deleting) event.preventDefault();
@@ -253,6 +267,35 @@ class PhotoLibrary extends HTMLElement {
   }
 
   get(id) { return this.shadowRoot.getElementById(id); }
+
+  bindDetailControl(id, action) {
+    const button = this.get(id);
+    let secondaryTap;
+    let handledPointer;
+    button.addEventListener('pointerdown', event => {
+      handledPointer = undefined;
+      if (this.gestures.interruptSwipe() && event.pointerType === 'touch' && !event.isPrimary) {
+        secondaryTap = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      }
+    });
+    button.addEventListener('pointercancel', () => { secondaryTap = undefined; });
+    button.addEventListener('pointerup', event => {
+      if (secondaryTap?.id !== event.pointerId) return;
+      const tap = secondaryTap;
+      secondaryTap = undefined;
+      const at = button.getBoundingClientRect();
+      if (Math.hypot(event.clientX - tap.x, event.clientY - tap.y) > 9 ||
+          event.clientX < at.left || event.clientX > at.right || event.clientY < at.top || event.clientY > at.bottom) return;
+      handledPointer = event.pointerId;
+      action();
+    });
+    button.onclick = event => {
+      if (handledPointer !== undefined && (event.pointerId === handledPointer ||
+          (event.pointerId === undefined && event.detail > 0))) return;
+      this.gestures.interruptSwipe();
+      action();
+    };
+  }
 
   render(state) {
     const reset = this.state?.revision !== state.revision;
@@ -289,17 +332,20 @@ class PhotoLibrary extends HTMLElement {
     const atEnd = photo && state.selected === state.page.photos.length - 1;
     this.get('detail-notice').textContent = atEnd && (state.loading || state.failed) ? state.notice : '';
     if (photo?.id !== this.photo?.id) this.showDetail(photo);
+    this.renderNeighbors();
     this.loadNearEnd();
   }
 
   loadNearEnd() {
-    if (this.autoLoadingScheduled || !this.nearEnd) return;
+    if (this.autoLoadingScheduled) return;
+    const closeToEnd = ({ selected, page }) => selected == null ? this.nearEnd : selected + 2 >= page.photos.length;
+    if (!this.state || !closeToEnd(this.state)) return;
     this.autoLoadingScheduled = true;
     // Render callbacks may run while Whisker is applying a DOM update.
     queueMicrotask(() => {
       this.autoLoadingScheduled = false;
       const state = this.state;
-      if (this.gridPinching || !this.nearEnd || !state?.page.more || state.selected != null || state.loading || state.failed) return;
+      if (this.gridPinching || !state?.page.more || !closeToEnd(state) || state.loading || state.failed) return;
       const count = state.page.photos.length;
       if (count === this.autoRequested) return;
       this.autoRequested = count;
@@ -432,7 +478,10 @@ class PhotoLibrary extends HTMLElement {
   }
 
   renderFilmstrip({ page, selected }) {
-    if (selected == null) return;
+    if (selected == null) {
+      this.stripSelection = null;
+      return;
+    }
     const strip = this.get('filmstrip');
     const active = page.photos[selected].id;
     for (const photo of page.photos) {
@@ -440,7 +489,7 @@ class PhotoLibrary extends HTMLElement {
       const button = document.createElement('button');
       button.type = 'button';
       button.setAttribute('aria-label', photo.title);
-      button.onclick = () => this.action('select', photo.id);
+      button.onclick = () => this.selectFromFilmstrip(photo.id);
       button.photo = photo;
       strip.append(button);
       this.stripTiles.set(photo.id, button);
@@ -453,12 +502,73 @@ class PhotoLibrary extends HTMLElement {
       else tile.removeAttribute('aria-current');
     }
     requestAnimationFrame(() => {
-      if (this.stripSelection !== active) return;
-      const tile = this.stripTiles.get(active);
-      if (!tile) return;
-      strip.scrollLeft += tile.getBoundingClientRect().left + tile.offsetWidth / 2 -
-        strip.getBoundingClientRect().left - strip.clientWidth / 2;
+      if (this.stripSelection === active) this.centerFilmstrip();
     });
+  }
+
+  centerFilmstrip() {
+    const strip = this.get('filmstrip');
+    const tile = this.stripTiles.get(this.stripSelection);
+    if (!tile || !this.dialog.open) return;
+    const center = strip.getBoundingClientRect().left + strip.clientWidth / 2;
+    strip.scrollLeft += tile.getBoundingClientRect().left + tile.offsetWidth / 2 - center;
+  }
+
+  selectFromFilmstrip(id) {
+    this.gestures.interruptSwipe();
+    this.action('select', id);
+  }
+
+  installFilmstripScroll() {
+    const strip = this.get('filmstrip');
+    const settle = () => {
+      if (!this.dialog.open || !this.stripSelection) return;
+      const center = strip.getBoundingClientRect().left + strip.clientWidth / 2;
+      const nearest = [...this.stripTiles].reduce((best, [id, tile]) => {
+        const bounds = tile.getBoundingClientRect();
+        const distance = Math.abs(bounds.left + bounds.width / 2 - center);
+        return !best || distance < best.distance ? { id, distance } : best;
+      }, null);
+      if (nearest && nearest.id !== this.stripSelection) this.selectFromFilmstrip(nearest.id);
+    };
+    if ('onscrollend' in strip) strip.addEventListener('scrollend', settle);
+    else {
+      let settling;
+      strip.addEventListener('scroll', () => {
+        clearTimeout(settling);
+        settling = setTimeout(settle, 150);
+      }, { passive: true });
+    }
+    new ResizeObserver(() => this.centerFilmstrip()).observe(strip);
+  }
+
+  neighborPhoto(direction) {
+    const { selected, page } = this.state;
+    if (selected == null) return;
+    return page.photos[selected + (direction === 'previous' ? -1 : 1)];
+  }
+
+  renderNeighbors() {
+    for (const direction of ['previous', 'next']) {
+      const photo = this.neighborPhoto(direction);
+      const frame = this.neighborFrames[direction];
+      if (photo?.id === frame.photoId) continue;
+      frame.photoId = photo?.id;
+      frame.replaceChildren();
+      if (!photo || photo.mime === raw) continue;
+      const thumbnail = this.tiles.get(photo.id)?.querySelector('canvas') ??
+        this.stripTiles.get(photo.id)?.querySelector('canvas');
+      if (thumbnail) {
+        frame.append(snapshot(thumbnail, 320));
+        continue;
+      }
+      const image = new Image();
+      image.alt = '';
+      frame.append(image);
+      previewPhoto(photo.id, false).then(url => {
+        if (frame.photoId === photo.id && image.isConnected) return showImage(image, url);
+      }).catch(() => image.remove());
+    }
   }
 
   fillTiles() {
@@ -632,11 +742,12 @@ class PhotoLibrary extends HTMLElement {
       return;
     }
 
+    const { horizontal } = this.gestures.dragOffset();
+    const incoming = Object.values(this.neighborFrames).find(frame => frame.photoId === photo.id)?.firstElementChild;
     this.gestures.reset();
     this.frame.replaceChildren();
     const entering = !this.dialog.open;
     this.get('photo-title').textContent = photo.title;
-    this.get('share').disabled = photo.mime !== raw;
     this.get('download-notice').textContent = '';
     const retry = this.get('retry-image');
     if (this.shadowRoot.activeElement === retry) this.get('close').focus();
@@ -644,7 +755,6 @@ class PhotoLibrary extends HTMLElement {
     const notice = this.get('media-notice');
     notice.hidden = false;
     notice.textContent = photo.mime === raw ? 'Apple ProRAW（DNG）はファイルとして開けます。' : '読み込み中…';
-    this.get('zoom').disabled = true;
     if (entering) {
       this.dialog.showModal();
       this.get('close').focus();
@@ -652,13 +762,15 @@ class PhotoLibrary extends HTMLElement {
     if (photo.mime === raw) return;
     const tile = this.tiles.get(photo.id);
     const thumbnail = tile?.querySelector('canvas');
-    if (thumbnail) {
-      this.frame.append(snapshot(thumbnail, 320));
+    const ready = incoming instanceof HTMLImageElement ? incoming.naturalWidth : incoming?.width;
+    const preview = ready ? incoming : thumbnail;
+    if (preview) {
+      this.frame.append(snapshot(preview, 320));
       notice.hidden = true;
     }
     if (entering && thumbnail) {
       this.transition(thumbnail, tile.getBoundingClientRect(), this.detailBounds(thumbnail));
-    } else if (previous && previous.id !== photo.id && this.frame.animate &&
+    } else if (!horizontal && previous && previous.id !== photo.id && this.frame.animate &&
         !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       const before = this.state.page.photos.findIndex(item => item.id === previous.id);
       const index = this.state.selected;
@@ -678,18 +790,15 @@ class PhotoLibrary extends HTMLElement {
       const title = photo.mime === 'image/avif' && !/\.avif$/i.test(photo.title) ? `${stem}.avif` : photo.title;
       this.photoFile = new File([blob], title, { type: photo.mime });
       this.photoUrl = URL.createObjectURL(blob);
-      this.get('share').disabled = false;
       await showImage(image, this.photoUrl);
       if (request !== this.imageRequest) return;
       notice.hidden = true;
       this.frame.replaceChildren(image);
-      this.get('zoom').disabled = false;
     } catch (error) {
       if (request === this.imageRequest) {
         notice.hidden = false;
         notice.textContent = error.message;
         retry.hidden = false;
-        this.get('share').disabled = false;
       }
     }
   }

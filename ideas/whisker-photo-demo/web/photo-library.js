@@ -1,4 +1,4 @@
-import { previewPhoto } from './photo-upload.js';
+import { deletePhoto, loadPhotoFile, photoInfo, previewPhoto } from './photo-upload.js';
 import { photoGestures } from './photo-gestures.js';
 
 const steps = [1, 3, 5, 15];
@@ -99,9 +99,14 @@ class PhotoLibrary extends HTMLElement {
         </footer>
       </dialog>
       <dialog id="photo-detail" aria-labelledby="photo-title">
-        <header class="toolbar">
+        <header class="detail-header">
+          <button id="close" class="icon" type="button" aria-label="一覧に戻る" autofocus>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7"/></svg>
+          </button>
           <h2 id="photo-title" aria-live="polite"></h2>
-          <button id="close" type="button" autofocus>閉じる</button>
+          <button id="zoom" class="icon" type="button" aria-label="拡大" aria-pressed="false" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m14.5 14.5 5 5M7.5 10h5"/></svg>
+          </button>
         </header>
         <div class="media">
           <div class="photo-frame"></div>
@@ -110,14 +115,38 @@ class PhotoLibrary extends HTMLElement {
             <button id="retry-image" type="button" hidden>画像を再試行</button>
           </div>
         </div>
-        <div class="toolbar photo-controls">
-          <button id="previous" type="button" aria-label="前の写真">前へ</button>
-          <button id="zoom" type="button" aria-pressed="false" disabled>拡大</button>
-          <button id="download" type="button">ファイルを開く</button>
-          <button id="next" type="button" aria-label="次の写真">次へ</button>
+        <footer class="detail-footer">
+          <div id="filmstrip" class="filmstrip" role="group" aria-label="画像一覧"></div>
+          <div class="photo-controls">
+            <button id="share" class="icon" type="button" aria-label="共有">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M7 10H5v11h14V10h-2"/></svg>
+            </button>
+            <button id="info" class="icon" type="button" aria-label="写真の情報">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 11v5m0-8h.01"/></svg>
+            </button>
+            <button id="delete" class="icon" type="button" aria-label="写真を削除" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg>
+            </button>
+          </div>
+          <p id="detail-notice" class="status" role="status"></p>
+          <p id="download-notice" role="status"></p>
+        </footer>
+      </dialog>
+      <dialog id="photo-info" class="detail-panel" aria-labelledby="info-title">
+        <header class="toolbar"><h2 id="info-title">写真の情報</h2>
+          <form method="dialog"><button type="submit">閉じる</button></form>
+        </header>
+        <p id="info-notice" role="status"></p>
+        <dl id="info-fields"></dl>
+      </dialog>
+      <dialog id="delete-confirmation" class="detail-panel" aria-labelledby="delete-title">
+        <h2 id="delete-title">写真を削除しますか？</h2>
+        <p id="delete-target"></p>
+        <p id="delete-notice" role="status"></p>
+        <div class="toolbar">
+          <form method="dialog"><button id="cancel-delete" type="submit" autofocus>キャンセル</button></form>
+          <button id="confirm-delete" type="button">削除する</button>
         </div>
-        <p id="detail-notice" class="status" role="status"></p>
-        <p id="download-notice" role="status"></p>
       </dialog>`;
     this.scroller = root.querySelector('.library-scroll');
     this.grid = root.querySelector('.grid');
@@ -132,10 +161,11 @@ class PhotoLibrary extends HTMLElement {
       zoomChanged: enlarged => {
         const zoom = this.get('zoom');
         zoom.setAttribute('aria-pressed', String(enlarged));
-        zoom.textContent = enlarged ? '縮小' : '拡大';
+        zoom.setAttribute('aria-label', enlarged ? '縮小' : '拡大');
       },
     });
     this.tiles = new Map();
+    this.stripTiles = new Map();
     this.queueRows = new Map();
     this.visible = new Set();
     this.inflight = 0;
@@ -198,10 +228,14 @@ class PhotoLibrary extends HTMLElement {
         this.navigate(direction);
       }
     });
-    for (const direction of ['previous', 'next']) {
-      this.get(direction).onclick = () => this.navigate(direction);
-    }
-    this.get('download').onclick = () => this.download();
+    this.get('share').onclick = () => this.share();
+    this.get('info').onclick = () => this.showInfo();
+    this.get('delete').onclick = () => this.confirmDelete();
+    this.get('confirm-delete').onclick = () => this.deleteSelected();
+    this.get('delete-confirmation').addEventListener('cancel', event => {
+      if (this.deleting) event.preventDefault();
+    });
+    this.get('photo-info').addEventListener('close', () => { this.infoRequest = null; });
     this.get('retry-image').onclick = () => this.showDetail(this.photo);
     for (const columns of steps) {
       const button = document.createElement('button');
@@ -230,6 +264,9 @@ class PhotoLibrary extends HTMLElement {
       this.visible.clear();
       this.tiles.clear();
       this.grid.replaceChildren();
+      this.get('filmstrip').replaceChildren();
+      this.stripTiles.clear();
+      this.stripSelection = null;
       this.grid.style.removeProperty('--leading-column');
       this.scroller.scrollTop = 0;
     }
@@ -247,9 +284,8 @@ class PhotoLibrary extends HTMLElement {
       if (state.uploads.length) this.openSheet();
     }
     const photo = state.page.photos[state.selected];
-    this.get('previous').setAttribute('aria-disabled', String(!photo || state.selected === 0));
-    this.get('next').setAttribute('aria-disabled', String(!photo ||
-      (state.selected === state.page.photos.length - 1 && (!state.page.more || state.loading))));
+    this.get('delete').hidden = !state.page.can_delete;
+    this.renderFilmstrip(state);
     const atEnd = photo && state.selected === state.page.photos.length - 1;
     this.get('detail-notice').textContent = atEnd && (state.loading || state.failed) ? state.notice : '';
     if (photo?.id !== this.photo?.id) this.showDetail(photo);
@@ -395,12 +431,47 @@ class PhotoLibrary extends HTMLElement {
     if (photo.mime !== raw) this.observer.observe(tile);
   }
 
+  renderFilmstrip({ page, selected }) {
+    if (selected == null) return;
+    const strip = this.get('filmstrip');
+    const active = page.photos[selected].id;
+    for (const photo of page.photos) {
+      if (this.stripTiles.has(photo.id)) continue;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.setAttribute('aria-label', photo.title);
+      button.onclick = () => this.action('select', photo.id);
+      button.photo = photo;
+      strip.append(button);
+      this.stripTiles.set(photo.id, button);
+      if (photo.mime !== raw) this.observer.observe(button);
+    }
+    if (this.stripSelection === active) return;
+    this.stripSelection = active;
+    for (const [id, tile] of this.stripTiles) {
+      if (id === active) tile.setAttribute('aria-current', 'true');
+      else tile.removeAttribute('aria-current');
+    }
+    requestAnimationFrame(() => {
+      if (this.stripSelection !== active) return;
+      const tile = this.stripTiles.get(active);
+      if (!tile) return;
+      strip.scrollLeft += tile.getBoundingClientRect().left + tile.offsetWidth / 2 -
+        strip.getBoundingClientRect().left - strip.clientWidth / 2;
+    });
+  }
+
   fillTiles() {
     while (this.inflight < 3 && this.visible.size) {
       const [tile] = this.visible;
       this.visible.delete(tile);
       this.observer.unobserve(tile);
       if (!tile.isConnected) continue;
+      const existing = this.tiles.get(tile.photo.id)?.querySelector('canvas');
+      if (existing && tile.parentElement === this.get('filmstrip')) {
+        tile.append(snapshot(existing, 96));
+        continue;
+      }
       this.inflight++;
       const image = new Image();
       image.alt = '';
@@ -408,7 +479,7 @@ class PhotoLibrary extends HTMLElement {
       previewPhoto(tile.photo.id, false).then(url => {
         if (tile.isConnected) return showImage(image, url);
       }).then(() => {
-        if (tile.isConnected) tile.append(snapshot(image, 320));
+        if (tile.isConnected) tile.append(snapshot(image, tile.classList.contains('tile') ? 320 : 96));
       }).catch(() => {
         // The accessible filename remains actionable when a preview is unavailable.
       }).finally(() => {
@@ -419,11 +490,96 @@ class PhotoLibrary extends HTMLElement {
   }
 
   canNavigate(direction) {
-    return this.get(direction).getAttribute('aria-disabled') === 'false';
+    const { selected, page, loading } = this.state;
+    if (selected == null) return false;
+    if (direction === 'previous') return selected > 0;
+    return selected + 1 < page.photos.length || (page.more && !loading);
   }
 
   navigate(direction) {
     if (this.canNavigate(direction)) this.action(direction);
+  }
+
+  async share() {
+    if (!this.photo) return;
+    const photo = this.photo;
+    const notice = this.get('download-notice');
+    notice.textContent = '';
+    const payload = this.photoFile && { files: [this.photoFile] };
+    try {
+      if (payload && navigator.share && navigator.canShare?.(payload)) {
+        await navigator.share(payload);
+      } else {
+        await this.download();
+      }
+    } catch (error) {
+      if (this.photo === photo && error.name !== 'AbortError') {
+        await this.download();
+      }
+    }
+  }
+
+  async showInfo() {
+    const photo = this.photo;
+    if (!photo) return;
+    const panel = this.get('photo-info');
+    const request = this.infoRequest = {};
+    const notice = this.get('info-notice');
+    const fields = this.get('info-fields');
+    fields.replaceChildren();
+    notice.textContent = '読み込み中…';
+    panel.showModal();
+    try {
+      const { bytes, mime, exif } = await photoInfo(photo.id);
+      if (this.infoRequest !== request || !panel.open) return;
+      const camera = [exif?.make, exif?.model].filter(Boolean).join(' ');
+      const date = exif?.captured_at?.replace(/^(\d{4}):(\d{2}):(\d{2})/, '$1/$2/$3');
+      for (const [label, value] of [
+        ['ファイル名', photo.title], ['保存形式', mime.split('/')[1]?.toUpperCase()],
+        ['容量', kilobytes.format(bytes / 1000)], ['撮影日時', date],
+        ['カメラ', camera], ['ISO', exif?.iso],
+      ]) {
+        if (!value) continue;
+        const term = document.createElement('dt');
+        const description = document.createElement('dd');
+        term.textContent = label;
+        description.textContent = value;
+        fields.append(term, description);
+      }
+      notice.textContent = '';
+    } catch (error) {
+      if (this.infoRequest === request && panel.open) notice.textContent = error.message;
+    }
+  }
+
+  confirmDelete() {
+    if (!this.photo || !this.state.page.can_delete || this.deleting) return;
+    this.deleteTarget = this.photo;
+    this.get('delete-target').textContent = this.photo.title;
+    this.get('delete-notice').textContent = '';
+    this.get('delete-confirmation').showModal();
+  }
+
+  async deleteSelected() {
+    const photo = this.deleteTarget;
+    const panel = this.get('delete-confirmation');
+    if (!panel.open || !photo || this.deleting) return;
+    this.deleting = true;
+    const confirm = this.get('confirm-delete');
+    const cancel = this.get('cancel-delete');
+    const notice = this.get('delete-notice');
+    confirm.disabled = cancel.disabled = true;
+    notice.textContent = '削除中…';
+    try {
+      await deletePhoto(photo.id);
+      panel.close();
+      this.action('deleted');
+    } catch (error) {
+      notice.textContent = error.message;
+    } finally {
+      this.deleting = false;
+      confirm.disabled = cancel.disabled = false;
+    }
   }
 
   async download() {
@@ -443,6 +599,9 @@ class PhotoLibrary extends HTMLElement {
 
   async showDetail(photo) {
     const request = ++this.imageRequest;
+    this.photoLoad?.abort();
+    if (this.photoUrl) URL.revokeObjectURL(this.photoUrl);
+    this.photoUrl = this.photoFile = null;
     const previous = this.photo;
     this.photo = photo;
     this.hero?.remove();
@@ -477,6 +636,7 @@ class PhotoLibrary extends HTMLElement {
     this.frame.replaceChildren();
     const entering = !this.dialog.open;
     this.get('photo-title').textContent = photo.title;
+    this.get('share').disabled = photo.mime !== raw;
     this.get('download-notice').textContent = '';
     const retry = this.get('retry-image');
     if (this.shadowRoot.activeElement === retry) this.get('close').focus();
@@ -511,9 +671,15 @@ class PhotoLibrary extends HTMLElement {
     image.alt = photo.title;
     image.draggable = false;
     try {
-      const url = await previewPhoto(photo.id, false);
+      this.photoLoad = new AbortController();
+      const blob = await loadPhotoFile(photo.id, this.photoLoad.signal);
       if (request !== this.imageRequest) return;
-      await showImage(image, url);
+      const stem = photo.title.replace(/\.[^.]+$/, '');
+      const title = photo.mime === 'image/avif' && !/\.avif$/i.test(photo.title) ? `${stem}.avif` : photo.title;
+      this.photoFile = new File([blob], title, { type: photo.mime });
+      this.photoUrl = URL.createObjectURL(blob);
+      this.get('share').disabled = false;
+      await showImage(image, this.photoUrl);
       if (request !== this.imageRequest) return;
       notice.hidden = true;
       this.frame.replaceChildren(image);
@@ -523,6 +689,7 @@ class PhotoLibrary extends HTMLElement {
         notice.hidden = false;
         notice.textContent = error.message;
         retry.hidden = false;
+        this.get('share').disabled = false;
       }
     }
   }

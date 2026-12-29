@@ -35,7 +35,11 @@ type ApiResult<T> = std::result::Result<T, StatusCode>;
 async fn fetch(request: HttpRequest, env: Env, _: Context) -> Result<Response> {
     let mut response = Router::new()
         .route("/api/photos", get(list_photos))
-        .route("/api/photos/{id}", get(preview_url).put(save_photo))
+        .route(
+            "/api/photos/{id}",
+            get(preview_url).put(save_photo).delete(delete_photo),
+        )
+        .route("/api/photos/{id}/info", get(photo_info))
         .route("/api/photos/{id}/content", get(read_photo))
         .layer(Extension(env))
         .call(request)
@@ -55,6 +59,13 @@ struct Library {
     db: D1Database,
     family: String,
     user: String,
+    can_delete: bool,
+}
+
+#[derive(Deserialize)]
+struct Membership {
+    id: String,
+    role: String,
 }
 
 impl Library {
@@ -62,9 +73,9 @@ impl Library {
         let (issuer, subject) = access::identity(env, uri, headers).await?;
         let db = env.d1("DB").map_err(internal)?;
         let family = env.var("REMIO_FAMILY_ID").map_err(internal)?.to_string();
-        let user: String = db
+        let membership: Membership = db
             .prepare(
-                "SELECT u.id FROM access_identities i
+                "SELECT u.id, m.role FROM access_identities i
                  JOIN users u ON u.id = i.user_id
                  JOIN family_memberships m ON m.user_id = u.id
                  JOIN families f ON f.id = m.family_id
@@ -73,11 +84,16 @@ impl Library {
             )
             .bind(&[issuer.into(), subject.into(), family.as_str().into()])
             .map_err(internal)?
-            .first(Some("id"))
+            .first(None)
             .await
             .map_err(internal)?
             .ok_or(StatusCode::FORBIDDEN)?;
-        Ok(Self { db, family, user })
+        Ok(Self {
+            db,
+            family,
+            user: membership.id,
+            can_delete: membership.role == "boss",
+        })
     }
 
     async fn ready_photo(&self, id: &str) -> ApiResult<Photo> {
@@ -108,6 +124,7 @@ struct Search {
 struct Page {
     photos: Vec<Photo>,
     more: bool,
+    can_delete: bool,
 }
 
 #[worker::send]
@@ -152,7 +169,113 @@ async fn list_photos(
         .map_err(internal)?;
     let more = photos.len() > PAGE_SIZE;
     photos.truncate(PAGE_SIZE);
-    Ok(Json(Page { photos, more }))
+    Ok(Json(Page {
+        photos,
+        more,
+        can_delete: library.can_delete,
+    }))
+}
+
+#[derive(Deserialize)]
+struct StoredPhotoInfo {
+    bytes: u64,
+    mime: String,
+    exif_json: Option<String>,
+}
+
+#[derive(Serialize)]
+struct PhotoInfo {
+    bytes: u64,
+    mime: String,
+    exif: Option<serde_json::Value>,
+}
+
+#[worker::send]
+async fn photo_info(
+    Extension(env): Extension<Env>,
+    OriginalUri(uri): OriginalUri,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult<Json<PhotoInfo>> {
+    let library = Library::authorize(&env, &uri, &headers).await?;
+    let id = photo_id(&id)?;
+    let info: StoredPhotoInfo = library.db.prepare(
+        "SELECT bytes, mime, exif_json FROM photos WHERE id = ?1 AND family_id = ?2 AND status = 'ready'",
+    ).bind(&[id.into(), library.family.into()]).map_err(internal)?
+        .first(None).await.map_err(internal)?.ok_or(StatusCode::NOT_FOUND)?;
+    let exif = info
+        .exif_json
+        .as_deref()
+        .map(serde_json::from_str)
+        .transpose()
+        .map_err(internal)?;
+    Ok(Json(PhotoInfo {
+        bytes: info.bytes,
+        mime: info.mime,
+        exif,
+    }))
+}
+
+#[worker::send]
+async fn delete_photo(
+    Extension(env): Extension<Env>,
+    OriginalUri(uri): OriginalUri,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult<StatusCode> {
+    let library = Library::authorize(&env, &uri, &headers).await?;
+    if !library.can_delete {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let id = photo_id(&id)?;
+    let scope: [JsValue; 2] = [id.as_str().into(), library.family.as_str().into()];
+    library
+        .db
+        .prepare(
+            "INSERT INTO photo_deletions (id, family_id, requested_by)
+         SELECT id, family_id, ?3 FROM photos WHERE id = ?1 AND family_id = ?2 AND status = 'ready'
+         ON CONFLICT(id) DO NOTHING",
+        )
+        .bind(&[scope[0].clone(), scope[1].clone(), library.user.into()])
+        .map_err(internal)?
+        .run()
+        .await
+        .map_err(internal)?;
+    let audit: Option<String> = library
+        .db
+        .prepare("SELECT id FROM photo_deletions WHERE id = ?1 AND family_id = ?2")
+        .bind(&scope)
+        .map_err(internal)?
+        .first(Some("id"))
+        .await
+        .map_err(internal)?;
+    if audit.is_none() {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    env.bucket("PHOTOS")
+        .map_err(internal)?
+        .delete(format!("photos/{id}"))
+        .await
+        .map_err(internal)?;
+    let photo = library
+        .db
+        .prepare("DELETE FROM photos WHERE id = ?1 AND family_id = ?2")
+        .bind(&scope)
+        .map_err(internal)?;
+    let audit = library
+        .db
+        .prepare(
+            "UPDATE photo_deletions SET completed_at = COALESCE(completed_at, CURRENT_TIMESTAMP)
+         WHERE id = ?1 AND family_id = ?2",
+        )
+        .bind(&scope)
+        .map_err(internal)?;
+    library
+        .db
+        .batch(vec![photo, audit])
+        .await
+        .map_err(internal)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize, PartialEq)]
@@ -238,6 +361,7 @@ async fn save_photo(
         "INSERT INTO photos (id, family_id, uploader_id, title, mime, bytes, sha256, storage_mode, status, exif_json)
          SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'pending', ?10
          WHERE ?6 + (SELECT COALESCE(SUM(bytes), 0) FROM photos WHERE family_id = ?2) <= ?9
+           AND NOT EXISTS (SELECT 1 FROM photo_deletions WHERE id = ?1)
          ON CONFLICT(id) DO NOTHING",
     ).bind(&[
         id_param, family, user, upload.title.as_str().into(), upload.mime.as_str().into(),
@@ -249,7 +373,8 @@ async fn save_photo(
         .db
         .prepare(
             "SELECT title, mime, bytes, sha256, storage_mode, exif_json FROM photos
-         WHERE id = ?1 AND family_id = ?2 AND uploader_id = ?3",
+         WHERE id = ?1 AND family_id = ?2 AND uploader_id = ?3
+           AND NOT EXISTS (SELECT 1 FROM photo_deletions WHERE id = ?1)",
         )
         .bind(&owner)
         .map_err(internal)?
@@ -262,7 +387,7 @@ async fn save_photo(
         None => {
             let claimed: Option<String> = library
                 .db
-                .prepare("SELECT id FROM photos WHERE id = ?1")
+                .prepare("SELECT id FROM photos WHERE id = ?1 UNION SELECT id FROM photo_deletions WHERE id = ?1")
                 .bind(&[id.as_str().into()])
                 .map_err(internal)?
                 .first(Some("id"))
@@ -318,6 +443,18 @@ async fn save_photo(
         .run()
         .await
         .map_err(internal)?;
+    let deletion: Option<String> = library
+        .db
+        .prepare("SELECT id FROM photo_deletions WHERE id = ?1")
+        .bind(&[id.as_str().into()])
+        .map_err(internal)?
+        .first(Some("id"))
+        .await
+        .map_err(internal)?;
+    if deletion.is_some() {
+        bucket.delete(&key).await.map_err(internal)?;
+        return Err(StatusCode::CONFLICT);
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

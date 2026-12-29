@@ -29,6 +29,20 @@ export async function previewPhoto(id, download) {
   return url;
 }
 
+export async function loadPhotoFile(id, signal) {
+  const url = await previewPhoto(id, false);
+  const response = await api(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]) });
+  return response.blob();
+}
+
+export async function photoInfo(id) {
+  return (await api(`/api/photos/${id}/info`, { signal: AbortSignal.timeout(15_000) })).json();
+}
+
+export async function deletePhoto(id) {
+  await api(`/api/photos/${id}`, { method: 'DELETE', signal: AbortSignal.timeout(20_000) });
+}
+
 async function prepare(file) {
   const result = await runWorker(file);
   if (!result.interrupted) return result;

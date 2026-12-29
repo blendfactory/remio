@@ -82,7 +82,8 @@ async function verify(owner) {
   ]) {
     await request(api, invalid, 401);
   }
-  assert.deepEqual((await request(api, owner, 200)).json().photos, []);
+  assert.deepEqual((await request(api, owner, 200)).json(), { photos: [], more: false, can_delete: true });
+  assert.equal((await request(api, member, 200)).json().can_delete, false);
   await request('/photos/photo-29.jpg', null, 404);
   await request(`${api}/00000000-0000-4000-8000-000000000099`, owner, 404);
 
@@ -95,6 +96,10 @@ async function verify(owner) {
   await upload(randomUUID(), owner, 400, { metadata: { ...exif, gps: [12, 34] } });
   await upload(randomUUID(), owner, 400, { metadata: { model: 'X'.repeat(600) } });
   await upload(photoId, member, 409, { metadata: exif });
+  assert.deepEqual((await request(`${api}/${photoId}/info`, member, 200)).json(),
+    { bytes: avif.length, mime: 'image/avif', exif });
+  await request(`${api}/${photoId}/info`, jwt('outsider-sub'), 403);
+  await request(`${api}/${photoId}`, member, 403, { method: 'DELETE' });
   await upload(photoId, owner, 409, { title: '別名.jpg', metadata: exif });
   await upload(avifId, member, 204, {
     bytes: avif, mime: 'image/avif', mode: 'avif-only', title: 'AVIF の山.jpg', timing: 'avif-put', metadata: exif,
@@ -194,6 +199,20 @@ async function verify(owner) {
   assert.deepEqual(page2.photos.map(({ id }) => id), [`${prefix}01`, `${prefix}00`]);
   assert.equal(page2.more, false);
   await request(`${api}?q=cursor&after=${after}&offset=50`, owner, 400);
+  await request(`${api}/${randomUUID()}`, owner, 404, { method: 'DELETE' });
+  await request(`${api}/${photoId}`, jwt('outsider-sub'), 403, { method: 'DELETE' });
+  await request(`${api}/${photoId}`, owner, 204, { method: 'DELETE' });
+  await request(`${api}/${photoId}`, owner, 204, { method: 'DELETE' });
+  await request(`${api}/${photoId}/info`, owner, 404);
+  await request(ownerLink, owner, 404);
+  await upload(photoId, owner, 409, { metadata: exif });
+  const deletion = spawnSync(wrangler, ['d1', 'execute', 'DB', '--json', '--command',
+    `SELECT requested_by, completed_at IS NOT NULL AS completed,
+       (SELECT count(*) FROM photos WHERE id = '${photoId}') AS retained
+     FROM photo_deletions WHERE id = '${photoId}'`, ...local], { ...options, encoding: 'utf8' });
+  assert.equal(deletion.status, 0, deletion.stderr);
+  assert.deepEqual(JSON.parse(deletion.stdout)[0].results, [{ requested_by: 'test-owner', completed: 1, retained: 0 }]);
+  console.log('PASS: private photo info, Boss-only deletion, idempotency, and audit.');
   console.log('PASS: Exif D1 persistence, metadata retry binding, GPS rejection, and cursor pagination.');
   console.log('PASS: JWT, family authorization, private R2, AVIF bytes and rejection of original uploads, ticket scope, revocation, and R2 budgets.');
   for (const [name, samples] of Object.entries(timings)) {

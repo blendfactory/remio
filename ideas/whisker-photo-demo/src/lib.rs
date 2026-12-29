@@ -179,6 +179,7 @@ pub fn app() -> Element {
                         "more" => library.more(),
                         "select" => library.select(&value),
                         "close" => library.close(),
+                        "deleted" => library.photo_deleted(),
                         "previous" => library.step(false),
                         "next" => library.step(true),
                         "columns" => {

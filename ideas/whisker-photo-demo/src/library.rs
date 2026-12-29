@@ -20,6 +20,8 @@ pub struct Photo {
 pub struct Page {
     pub photos: Vec<Photo>,
     pub more: bool,
+    #[serde(default)]
+    pub can_delete: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -99,6 +101,10 @@ impl Library {
         }
     }
 
+    pub fn photo_deleted(self) {
+        self.search(self.query.get_untracked());
+    }
+
     pub fn step(self, forward: bool) {
         let Some(index) = self.selected.get_untracked() else {
             return;
@@ -146,6 +152,7 @@ impl Library {
                         self.page.update(|current| {
                             current.photos.extend(page.photos);
                             current.more = page.more;
+                            current.can_delete = page.can_delete;
                         });
                         if self.pending_next.get_untracked() {
                             if let Some(index) = self.selected.get_untracked() {

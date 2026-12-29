@@ -6,7 +6,7 @@
   padding: 0;
   background: transparent;
   border-radius: 999px;
-  color: #183528;
+  color: var(--brand-ink, #183528);
   touch-action: manipulation;
   -webkit-user-select: none;
   user-select: none;
@@ -30,21 +30,21 @@
 .liquid-glass-material, .liquid-glass-button:not(.liquid-glass-button--grouped) > .liquid-glass-face {
   background:
     radial-gradient(ellipse at center, var(--glass-dimming, transparent) 24%, transparent 80%),
-    var(--glass-fill, rgb(245 242 234 / .82));
+    var(--glass-fill, color-mix(in srgb, var(--brand-ivory, #fbf8f1) 82%, transparent));
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / .38), 0 2px 9px rgb(0 0 0 / .19);
   -webkit-backdrop-filter: blur(3px) saturate(135%);
   backdrop-filter: blur(3px) saturate(135%);
 }
 
 .liquid-glass-material {
-  --glass-dimming: rgb(8 12 10 / .34);
-  --glass-fill: rgb(20 27 23 / .14);
+  --glass-dimming: color-mix(in srgb, var(--brand-ink, #153b32) 64%, transparent);
+  --glass-fill: color-mix(in srgb, var(--brand-ink, #153b32) 34%, transparent);
   position: relative;
   border-radius: 999px;
 }
 
 .liquid-glass-button[aria-pressed=true] {
-  --glass-fill: rgb(220 235 226 / .88);
+  --glass-fill: color-mix(in srgb, var(--brand-mint, #dcebe2) 88%, transparent);
 }
 
 .liquid-glass-material::before, .liquid-glass-face::before {
@@ -71,7 +71,7 @@
   opacity: 0;
   transform-origin: var(--glass-light-x) var(--glass-light-y);
   background:
-    radial-gradient(circle at var(--glass-light-x) var(--glass-light-y), var(--glass-light, rgb(255 240 192 / .94)), transparent 88%),
+    radial-gradient(circle at var(--glass-light-x) var(--glass-light-y), var(--glass-light, color-mix(in srgb, var(--brand-peach, #f3c6a8) 85%, transparent)), transparent 88%),
     rgb(255 255 255 / .12);
 }
 
@@ -124,10 +124,10 @@
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .liquid-glass-material, .liquid-glass-button:not(.liquid-glass-button--grouped) > .liquid-glass-face {
-    background: var(--glass-opaque-fill, #f5f2ea);
+    background: var(--glass-opaque-fill, var(--brand-ivory, #fbf8f1));
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
-  .liquid-glass-material { --glass-opaque-fill: #26322c; }
-  .liquid-glass-button[aria-pressed=true] { --glass-opaque-fill: #e1eee6; }
+  .liquid-glass-material { --glass-opaque-fill: var(--brand-ink, #153b32); }
+  .liquid-glass-button[aria-pressed=true] { --glass-opaque-fill: var(--brand-mint, #dcebe2); }
 }

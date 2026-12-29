@@ -74,11 +74,11 @@ class PhotoLibrary extends HTMLElement {
         </main>
       </div>
       <div class="library-tools">
-        <div id="library-actions" class="liquid-glass-material floating-actions" aria-label="ライブラリの操作">
-          <button id="search-toggle" class="icon liquid-glass-button liquid-glass-button--grouped" type="button" aria-label="検索" aria-controls="search-form" aria-expanded="false">
+        <div id="library-actions" class="floating-actions" role="group" aria-label="ライブラリの操作">
+          <button id="search-toggle" class="icon liquid-glass-button liquid-glass-button--icon" type="button" aria-label="検索" aria-controls="search-form" aria-expanded="false">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg>
           </button>
-          <button id="pick" class="icon liquid-glass-button liquid-glass-button--grouped" type="button" aria-label="写真を登録">
+          <button id="pick" class="icon liquid-glass-button liquid-glass-button--icon" type="button" aria-label="写真を登録">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
           </button>
         </div>
@@ -225,7 +225,7 @@ class PhotoLibrary extends HTMLElement {
         viewport?.addEventListener('resize', positionSearch);
         viewport?.addEventListener('scroll', positionSearch);
         positionSearch();
-        search.focus();
+        search.focus({ preventScroll: true });
       } else {
         viewport?.removeEventListener('resize', positionSearch);
         viewport?.removeEventListener('scroll', positionSearch);

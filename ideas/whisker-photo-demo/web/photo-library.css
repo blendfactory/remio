@@ -79,7 +79,9 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
   bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--keyboard-offset, 0px));
   max-width: calc(100% - 24px);
 }
-.floating-actions, #selection-actions, #search-form { display: flex; align-items: center; gap: 4px; padding: 4px; }
+.floating-actions, #selection-actions, #search-form { display: flex; align-items: center; }
+.floating-actions { gap: 10px; }
+#selection-actions, #search-form { gap: 4px; padding: 4px; }
 .floating-actions[inert] {
   opacity: 0;
   pointer-events: none;

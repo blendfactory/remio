@@ -57,32 +57,16 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
   -webkit-backdrop-filter: blur(18px) saturate(170%);
   backdrop-filter: blur(18px) saturate(170%);
 }
-#select-mode, .floating-actions {
-  --glass-fill: rgb(27 36 31 / .52);
-  background:
-    radial-gradient(ellipse at 15% 0%, rgb(255 255 255 / .33), transparent 48%),
-    radial-gradient(ellipse at 86% 100%, rgb(255 255 255 / .16), transparent 52%),
-    var(--glass-fill);
-  border-color: rgb(255 255 255 / .62) rgb(255 255 255 / .27) rgb(255 255 255 / .38);
-  box-shadow:
-    inset 0 1px 1px rgb(255 255 255 / .63),
-    inset 0 -1px 2px rgb(255 255 255 / .22),
-    0 3px 12px rgb(0 0 0 / .22);
-  -webkit-backdrop-filter: blur(8px) saturate(155%);
-  backdrop-filter: blur(8px) saturate(155%);
-}
 #select-mode {
   top: calc(12px + env(safe-area-inset-top));
   min-width: 64px;
-  padding-inline: 14px;
-  text-shadow: 0 1px 3px rgb(0 0 0 / .65);
+  font-weight: 600;
 }
 .tile, .media, .photo-frame img, .filmstrip {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
 }
-#select-mode[aria-pressed=true] { --glass-fill: rgb(220 235 226 / .86); color: #183528; text-shadow: none; }
 #select-mode, .library-tools {
   position: fixed;
   z-index: 3;
@@ -101,9 +85,8 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
 @media (prefers-reduced-motion: no-preference) {
   .floating-actions { transition: opacity 180ms ease-out, transform 180ms ease-out; }
 }
-.floating-actions .icon, #close-search { background: transparent; }
-.floating-actions .icon svg { filter: drop-shadow(0 1px 2px rgb(0 0 0 / .55)); }
-.floating-actions .icon:active, #close-search:active { background: rgb(255 255 255 / .16); }
+#close-search { background: transparent; }
+#close-search:active { background: rgb(255 255 255 / .16); }
 #selection-actions { gap: 8px; padding-left: 12px; }
 #selection-count { white-space: nowrap; font-size: 13px; }
 #review-selection, #search-form button[type=submit] { border-radius: 22px; }

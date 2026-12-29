@@ -1,0 +1,133 @@
+.liquid-glass-button, .liquid-glass-button[aria-pressed=true] {
+  display: inline-grid;
+  place-items: stretch;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  background: transparent;
+  border-radius: 999px;
+  color: #183528;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.liquid-glass-button--grouped {
+  color: #fff;
+}
+
+.liquid-glass-face {
+  display: grid;
+  place-items: center;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.liquid-glass-material, .liquid-glass-button:not(.liquid-glass-button--grouped) > .liquid-glass-face {
+  background:
+    radial-gradient(ellipse at center, var(--glass-dimming, transparent) 24%, transparent 80%),
+    var(--glass-fill, rgb(245 242 234 / .82));
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / .38), 0 2px 9px rgb(0 0 0 / .19);
+  -webkit-backdrop-filter: blur(3px) saturate(135%);
+  backdrop-filter: blur(3px) saturate(135%);
+}
+
+.liquid-glass-material {
+  --glass-dimming: rgb(8 12 10 / .34);
+  --glass-fill: rgb(20 27 23 / .14);
+  position: relative;
+  border-radius: 999px;
+}
+
+.liquid-glass-button[aria-pressed=true] {
+  --glass-fill: rgb(220 235 226 / .88);
+}
+
+.liquid-glass-material::before, .liquid-glass-face::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: conic-gradient(from 20deg, transparent, rgb(255 255 255 / .84) 35%, transparent 55%, rgb(255 255 255 / .92) 81%, transparent);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+
+.liquid-glass-button--grouped .liquid-glass-face::before {
+  opacity: 0;
+}
+
+.liquid-glass-glow {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transform-origin: var(--glass-light-x) var(--glass-light-y);
+  background:
+    radial-gradient(circle at var(--glass-light-x) var(--glass-light-y), var(--glass-light, rgb(255 240 192 / .94)), transparent 88%),
+    rgb(255 255 255 / .12);
+}
+
+.liquid-glass-button--grouped .liquid-glass-glow {
+  --glass-light: rgb(255 255 255 / .42);
+}
+
+.liquid-glass-content {
+  position: relative;
+  padding: 8px 14px;
+}
+
+.liquid-glass-button--grouped .liquid-glass-content {
+  display: grid;
+  padding: 0;
+}
+
+.liquid-glass-button--grouped svg {
+  stroke-width: 2;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / .8));
+}
+
+.liquid-glass-button[data-glass-pressed] .liquid-glass-glow,
+.liquid-glass-button--grouped[data-glass-pressed] .liquid-glass-face::before {
+  opacity: 1;
+}
+
+.liquid-glass-button--grouped[data-glass-pressed] {
+  z-index: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .liquid-glass-face {
+    transition: transform 270ms cubic-bezier(.2, .76, .3, 1.16);
+    transition-timing-function: linear(0, .46 18%, .9 42%, 1.045 62%, 1.023 82%, 1);
+  }
+  .liquid-glass-button[data-glass-pressed] .liquid-glass-face {
+    transform: translate(var(--glass-shift-x), var(--glass-shift-y))
+      scale(var(--glass-scale-x), var(--glass-scale-y));
+    transition: transform 130ms cubic-bezier(.18, .78, .24, 1);
+  }
+  .liquid-glass-glow {
+    transform: scale(.76);
+    transition: opacity 180ms ease-out, transform 180ms ease-out;
+  }
+  .liquid-glass-button[data-glass-pressed] .liquid-glass-glow {
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .liquid-glass-material, .liquid-glass-button:not(.liquid-glass-button--grouped) > .liquid-glass-face {
+    background: var(--glass-opaque-fill, #f5f2ea);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .liquid-glass-material { --glass-opaque-fill: #26322c; }
+  .liquid-glass-button[aria-pressed=true] { --glass-opaque-fill: #e1eee6; }
+}

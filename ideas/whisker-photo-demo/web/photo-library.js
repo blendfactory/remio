@@ -1,5 +1,6 @@
 import { deletePhoto, loadPhotoFile, photoInfo, previewPhoto } from './photo-upload.js';
 import { photoGestures } from './photo-gestures.js';
+import { mountLiquidGlassButton } from './liquid-glass-button.js';
 
 const steps = [1, 3, 5, 15];
 const raw = 'image/x-adobe-dng';
@@ -60,21 +61,22 @@ class PhotoLibrary extends HTMLElement {
     const root = this.attachShadow({ mode: 'open' });
     root.innerHTML = `
       <link rel="stylesheet" href="${new URL('./photo-library.css', import.meta.url)}">
+      <link rel="stylesheet" href="${new URL('./liquid-glass-button.css', import.meta.url)}">
       <div class="library-content">
         <main>
           <h1 class="library-title">Remio</h1>
-          <button id="select-mode" class="glass" type="button" aria-pressed="false">選択</button>
+          <button id="select-mode" class="liquid-glass-button" type="button" aria-pressed="false"><span class="glass-label">選択</span></button>
           <div class="grid"></div>
           <p id="notice" class="status" role="status"></p>
           <button id="more" type="button" hidden>もっと見る</button>
         </main>
       </div>
       <div class="library-tools">
-        <div id="library-actions" class="glass floating-actions" aria-label="ライブラリの操作">
-          <button id="search-toggle" class="icon" type="button" aria-label="検索" aria-controls="search-form" aria-expanded="false">
+        <div id="library-actions" class="liquid-glass-material floating-actions" aria-label="ライブラリの操作">
+          <button id="search-toggle" class="icon liquid-glass-button liquid-glass-button--grouped" type="button" aria-label="検索" aria-controls="search-form" aria-expanded="false">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg>
           </button>
-          <button id="pick" class="icon" type="button" aria-label="写真を登録">
+          <button id="pick" class="icon liquid-glass-button liquid-glass-button--grouped" type="button" aria-label="写真を登録">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
           </button>
         </div>
@@ -294,6 +296,7 @@ class PhotoLibrary extends HTMLElement {
     });
     this.get('photo-info').addEventListener('close', () => { this.infoRequest = null; });
     this.get('retry-image').onclick = () => this.showDetail(this.photo);
+    for (const button of root.querySelectorAll('.liquid-glass-button')) mountLiquidGlassButton(button);
     for (const surface of [this.grid, this.media, this.get('filmstrip')]) {
       surface.addEventListener('contextmenu', event => event.preventDefault());
     }
@@ -573,7 +576,7 @@ class PhotoLibrary extends HTMLElement {
     this.selecting = selecting;
     this.selectedPhotos.clear();
     const button = this.get('select-mode');
-    button.textContent = selecting ? '完了' : '選択';
+    button.querySelector('.glass-label').textContent = selecting ? '完了' : '選択';
     button.setAttribute('aria-pressed', String(selecting));
     for (const tile of this.tiles.values()) {
       if (selecting) tile.setAttribute('aria-pressed', 'false');

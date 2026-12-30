@@ -2,7 +2,7 @@ use remio_tokens::*;
 use remio_ui::{ActionButton, Heading};
 use std::rc::Rc;
 use whisker::{
-    css::{AlignItems, Color, FlexDirection, JustifyContent},
+    css::{AlignItems, Color, FlexDirection, JustifyContent, Overflow},
     prelude::*,
     runtime::view::Element,
 };
@@ -29,6 +29,7 @@ fn app() -> Element {
             justify_content: JustifyContent::Center, gap: px(GAP))) {
             Heading(label: "Remio")
             View(
+                style: css!(width: px(280), height: px(280), border_radius: px(16), overflow: Overflow::Hidden),
                 on_touchstart: move |e| start.set(Some((e.detail.x, e.detail.y))),
                 on_touchcancel: move |_| start.set(None),
                 on_touchend: move |e| {
@@ -39,7 +40,7 @@ fn app() -> Element {
                 }
             ) {
                 Image(src: computed(move || if index.get()==0 {asset!("photo-10.jpg")} else {asset!("photo-16.jpg")}),
-                    mode: ImageMode::AspectFill, style: css!(width: px(280), height: px(280), border_radius: px(16)))
+                    mode: ImageMode::AspectFill, style: css!(flex_grow: 1.0))
             }
             Text(value: computed(move || format!("{} / 2", index.get()+1)), style: css!(font_size: px(BODY), color: Color::hex(MUTED)))
             View(style: css!(flex_direction: FlexDirection::Row, gap: px(GAP))) {

@@ -33,11 +33,20 @@ rustup target add aarch64-apple-ios-sim
 ```
 
 ```sh
+# macOS で SDK を標準の場所にインストールした場合
+export ANDROID_HOME="$HOME/Library/Android/sdk"
+export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+export JAVA_HOME="$(/usr/libexec/java_home -v 17)"
+export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 rustup target add aarch64-linux-android
 (cd apps/catalog && whisker run android)
 ```
 
-カタログでは初期表示の写真を左にスワイプして「2 / 2」に変わり、「前の写真」で元に戻ることを確認する。縦方向の操作では写真を切り替えない。
+### 写真表示の確認
+
+- Web・iOS・Android で写真が中央に配置され、幅と高さがそれぞれ論理サイズ 280、四隅の半径が 16 になることを確認する。スクリーンショット上のピクセル数は端末の表示倍率によって異なる。
+- 写真の縦横比を維持したまま正方形の枠を埋め、左右や角に画像がはみ出さないことを確認する。
+- 初期表示の写真を左にスワイプして「2 / 2」に変わり、「前の写真」で元に戻ることを確認する。縦方向の操作では写真を切り替えない。
 
 アプリ識別子は開発用の仮値。公開前に確定する。認証、実データの読み書き、画像変換、ピンチ操作は未接続。生成された `gen/` は直接編集しない。
 

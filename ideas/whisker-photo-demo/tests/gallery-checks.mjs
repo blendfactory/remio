@@ -46,6 +46,45 @@ export async function checkGallery({command, evalJS, waitFor, tap, origin}) {
   console.log('PASS: full-width square tiles, 1px gutters, original detail');
   if (process.env.REMIO_ORIGINAL_ONLY) return;
 
+  // Sample the actual animation rather than relying on a timer landing mid-flight.
+  const animate = async selector => evalJS(`(async () => {
+    const root = ${original};
+    root.querySelector('${selector}').click();
+    for (let frame = 0; frame < 10; frame++) {
+      const hero = root.querySelector('.hero');
+      if (hero) {
+        const motion = hero.getAnimations()[0];
+        const frames = motion.effect.getKeyframes();
+        return {
+          compositedProperties: frames.every(k => k.transform && k.clipPath &&
+            !('width' in k || 'height' in k || 'left' in k || 'top' in k)),
+          inert: root.querySelector('.library-content').inert,
+          hidden: [...root.querySelectorAll('.hero-target > *')].every(e => getComputedStyle(e).visibility === 'hidden'),
+        };
+      }
+      await new Promise(requestAnimationFrame);
+    }
+  })()`);
+  const settled = `!${original}.querySelector('.hero,.hero-backdrop,.hero-target,.leaving,.behind-detail')`;
+  assert.deepEqual(await animate('#close'), {compositedProperties:true, inert:false, hidden:true});
+  await waitFor(settled);
+  assert.deepEqual(await animate('.tile'), {compositedProperties:true, inert:true, hidden:true});
+  await waitFor(settled);
+  assert.equal(await evalJS(`getComputedStyle(${original}.querySelector('.library-content')).display`), 'none');
+  // Interrupt a return transition before it can remove the newly opened image.
+  await animate('#close');
+  await evalJS(`${original}.querySelector('.tile').click()`);
+  await waitFor(`!${original}.querySelector('#photo-detail').hidden && ${settled}`);
+  assert.equal(await evalJS(`getComputedStyle(${original}.querySelector('.photo-frame.current')).visibility`), 'visible');
+  await command('Emulation.setEmulatedMedia', {features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+  for (const selector of ['#close','.tile']) {
+    await evalJS(`${original}.querySelector('${selector}').click()`);
+    await waitFor(`${original}.querySelector('#photo-detail').hidden === ${selector === '#close'}`);
+    assert.ok(await evalJS(settled));
+  }
+  await command('Emulation.setEmulatedMedia', {features:[]});
+  console.log('PASS: gallery zoom, cleanup and reduced motion');
+
   await open('/?gallery');
   await waitFor(label('Photo 1'));
   await delay(500);
@@ -57,7 +96,19 @@ export async function checkGallery({command, evalJS, waitFor, tap, origin}) {
   await tap(60,130);
   await waitFor(label('一覧に戻る'));
   await waitFor(title('Photo 1'));
+  await delay(500);
   await capture('shared-detail');
+  // A partial swipe should move the image before touchend, then snap back.
+  const screenshot = async () => (await command('Page.captureScreenshot')).data;
+  const beforeDrag = await screenshot();
+  await command('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:290,y:350}]});
+  await command('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:257,y:350}]});
+  await delay(100);
+  assert.ok(await screenshot() !== beforeDrag, 'Gallery must follow the finger');
+  await command('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await delay(350);
+  assert.ok(await evalJS(title('Photo 1')));
+  assert.ok(await screenshot() === beforeDrag, 'Short drags must return to the same photo');
   const swipe = async (x,y,dx,dy) => {
     for (const [type,touchPoints] of [['touchStart',[{x,y}]],['touchMove',[{x:x+dx,y:y+dy}]],['touchEnd',[]]]) {
       await command('Input.dispatchTouchEvent',{type,touchPoints});
@@ -85,6 +136,7 @@ export async function checkGallery({command, evalJS, waitFor, tap, origin}) {
   await capture('client-grid');
   await tap(60,130);
   await waitFor(title('photo-10.jpg'));
+  await delay(500);
   await swipe(300,380,-200,0);
   await waitFor(title('photo-16.jpg'));
   await capture('client-detail');

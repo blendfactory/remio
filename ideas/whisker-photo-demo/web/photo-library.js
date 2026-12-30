@@ -407,6 +407,7 @@ class PhotoLibrary extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this.finishTransition?.();
     window.removeEventListener('resize', this.onViewportResize);
     window.removeEventListener('scroll', this.onPageScroll);
     window.removeEventListener('popstate', this.onPhotoLocation);
@@ -1252,24 +1253,18 @@ class PhotoLibrary extends HTMLElement {
     const previous = this.photo;
     this.photo = photo;
     if (!this.photoLink) this.syncPhotoLocation(photo);
-    this.hero?.remove();
-    this.hero = null;
-    this.frame.classList.remove('leaving');
+    const interrupted = this.finishTransition?.();
     const oldImage = this.frame.firstElementChild;
     if (!photo) {
       if (this.detailPage.hidden) return;
       const tile = this.tiles.get(previous?.id);
-      const bounds = this.detailBounds(oldImage);
-      const { x, y } = this.gestures.dragOffset();
-      if (bounds) {
-        bounds.left += x;
-        bounds.top += y;
-      }
+      // Include the live drag or pinch transform before resetting the gesture.
+      const bounds = oldImage && this.detailBounds(oldImage, this.frame.getBoundingClientRect());
       this.setDetailPageOpen(false);
       this.updateColumns();
       if (tile?.isConnected) tile.scrollIntoView({ block: 'nearest' });
       const target = tile?.getBoundingClientRect();
-      this.transition(oldImage || tile?.querySelector('canvas'), bounds, target);
+      this.transition(oldImage, tile, target, bounds, false, interrupted);
       this.gestures.reset();
       this.frame.replaceChildren();
       if (tile?.isConnected) {
@@ -1310,7 +1305,7 @@ class PhotoLibrary extends HTMLElement {
       notice.hidden = true;
     }
     if (entering && thumbnail) {
-      this.transition(thumbnail, from, this.detailBounds(thumbnail));
+      this.transition(thumbnail, tile, from, this.detailBounds(thumbnail), true, interrupted);
     } else if (!this.stripScrubbing && !horizontal && previous && previous.id !== photo.id && this.frame.animate &&
         !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       const before = this.state.page.photos.findIndex(item => item.id === previous.id);
@@ -1352,41 +1347,80 @@ class PhotoLibrary extends HTMLElement {
     }
   }
 
-  detailBounds(image) {
+  detailBounds(image, transformedFrame) {
     if (!image) return;
     const originalWidth = image.naturalWidth || image.width;
     const originalHeight = image.naturalHeight || image.height;
     if (!originalWidth || !originalHeight) return;
-    const box = this.media.getBoundingClientRect();
-    const scale = Math.min(this.track.clientWidth / originalWidth, this.track.clientHeight / originalHeight);
+    const box = transformedFrame ?? this.media.getBoundingClientRect();
+    const scale = Math.min((transformedFrame?.width ?? this.track.clientWidth) / originalWidth,
+      (transformedFrame?.height ?? this.track.clientHeight) / originalHeight);
     const width = originalWidth * scale;
     const height = originalHeight * scale;
     return { width, height, left: box.left + (box.width - width) / 2, top: box.top + (box.height - height) / 2 };
   }
 
-  async transition(source, from, to) {
-    const inView = box => box?.width > 0 && box.height > 0 && box.top < innerHeight && box.top + box.height > 0;
-    if (!source || !source.animate || !inView(from) || !inView(to) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const canvas = snapshot(source, 1024);
-    canvas.className = 'hero';
-    this.shadowRoot.append(canvas);
-    this.hero = canvas;
-    this.frame.classList.add('leaving');
-    const bounds = box => ({
-      left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px`,
-    });
-    const animation = canvas.animate([bounds(from), bounds(to)], { duration: 240, easing: 'ease-in-out', fill: 'forwards' });
-    try {
-      await animation.finished;
-    } catch {
-      // The browser may cancel a running animation when the page is hidden.
-    } finally {
-      canvas.remove();
-      if (this.hero === canvas) {
-        this.hero = null;
-        this.frame.classList.remove('leaving');
-      }
+  transition(source, tile, thumb, detail, opening, interrupted) {
+    const visible = box => box?.width > 0 && box.height > 0 && box.top < innerHeight && box.top + box.height > 0;
+    if (!source?.animate || !visible(thumb) || !visible(detail) ||
+        matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    // Keep one fixed-size image. Animate its center, uniform scale and crop
+    // instead of forcing layout and re-sampling object-fit on every frame.
+    const hero = opening ? snapshot(source, 320) : source;
+    hero.className = 'hero';
+    hero.style.width = detail.width + 'px';
+    hero.style.height = detail.height + 'px';
+    const pose = box => {
+      const scale = Math.max(box.width / detail.width, box.height / detail.height);
+      const x = box.left + (box.width - detail.width) / 2;
+      const y = box.top + (box.height - detail.height) / 2;
+      const cropX = Math.max(0, (detail.width - box.width / scale) / 2);
+      const cropY = Math.max(0, (detail.height - box.height / scale) / 2);
+      return {
+        transform: `translate3d(${x}px, ${y}px, 0) scale(${scale})`,
+        clipPath: `inset(${cropY}px ${cropX}px)`,
+      };
+    };
+    const grid = this.shadowRoot.querySelector('.library-content');
+    const backdrop = opening ? this.detailPage : document.createElement('div');
+    if (opening) {
+      grid.inert = true;
+      grid.style.setProperty('--gallery-offset', -this.galleryScrollTop + 'px');
+      grid.classList.add('behind-detail');
+    } else {
+      backdrop.className = 'hero-backdrop';
+      this.shadowRoot.append(backdrop);
     }
+    tile.classList.add('hero-target');
+    this.frame.classList.add('leaving');
+    this.shadowRoot.append(hero);
+    const start = interrupted?.tile === tile ? interrupted : null;
+    const timing = { duration: opening ? 360 : 310, easing: 'cubic-bezier(.22,.82,.25,1)', fill: 'both' };
+    const motion = hero.animate([start?.pose ?? pose(opening ? thumb : detail), pose(opening ? detail : thumb)], timing);
+    const fade = backdrop.animate([{ opacity: start?.opacity ?? (opening ? 0 : 1) }, { opacity: opening ? 1 : 0 }], timing);
+    const finish = () => {
+      if (this.finishTransition !== cancel) return;
+      this.finishTransition = null;
+      motion.cancel();
+      fade.cancel();
+      hero.remove();
+      tile.classList.remove('hero-target');
+      this.frame.classList.remove('leaving');
+      if (opening) {
+        grid.classList.remove('behind-detail');
+        grid.style.removeProperty('--gallery-offset');
+        grid.inert = false;
+      } else backdrop.remove();
+    };
+    const cancel = () => {
+      const { transform, clipPath } = getComputedStyle(hero);
+      const opacity = getComputedStyle(backdrop).opacity;
+      finish();
+      return { tile, pose: { transform, clipPath }, opacity };
+    };
+    this.finishTransition = cancel;
+    Promise.all([motion.finished, fade.finished]).then(finish, finish);
   }
 
   installGridPinch() {

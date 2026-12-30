@@ -416,7 +416,24 @@ dialog .toolbar { justify-content: space-between; }
   .filmstrip button { transition: opacity 140ms ease; }
 }
 .filmstrip canvas { width: 100%; height: 100%; display: block; object-fit: cover; }
-.hero { position: fixed; z-index: 1; pointer-events: none; object-fit: cover; }
+:host([data-detail-page]) .library-content.behind-detail {
+  display: block;
+  position: fixed;
+  inset: var(--gallery-offset) 0 0;
+  overflow: hidden;
+  background: var(--brand-ivory);
+  z-index: 0;
+}
+.library-content.behind-detail ~ #photo-detail { position: relative; z-index: 1; }
+/* Reveal detail controls only once the library title has faded out. */
+.library-content.behind-detail ~ #photo-detail :is(.detail-header, .detail-footer) {
+  animation: reveal-detail-controls 140ms 160ms ease-out backwards;
+}
+@keyframes reveal-detail-controls { from { opacity: 0; } }
+.tile.hero-target:focus-visible { outline-color: transparent; }
+.tile.hero-target > *, .tile.hero-target::after { visibility: hidden; }
+.hero-backdrop { position: fixed; inset: 0; z-index: 4; background: #000; pointer-events: none; }
+.hero { position: fixed; top: 0; left: 0; z-index: 5; pointer-events: none; }
 #detail-notice, #share-notice {
   padding: 5px 14px 0;
   font-size: 13px;

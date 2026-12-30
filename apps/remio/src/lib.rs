@@ -9,13 +9,23 @@ fn app() -> Element {
     render! { Router(routes: routes! { Stack { Route(path: "", component: Gallery) } }) { Outlet {} } }
 }
 
+fn backdrop_color(progress: f32) -> Color {
+    let channel = |shift: u32| {
+        let from = ((IVORY >> shift) & 255) as f32;
+        let to = ((VIEWER >> shift) & 255) as f32;
+        (from + (to - from) * progress).round() as u8
+    };
+    Color::rgba(channel(16), channel(8), channel(0), 1.)
+}
+
 #[component]
 fn gallery() -> Element {
     let insets = whisker_safe_area::safe_area_insets();
-    let focus = signal(None::<String>);
+    let darkness = signal(0f32);
+    let dark = computed(move || darkness.get() > 0.5);
     effect(move || {
         use whisker_status_bar::{StatusBarStyle, WhiskerStatusBar};
-        let style = if focus.get().is_some() {
+        let style = if dark.get() {
             StatusBarStyle::Light
         } else {
             StatusBarStyle::Dark
@@ -40,8 +50,8 @@ fn gallery() -> Element {
     render! {
         View(style: computed(move || Css::new().flex_direction(FlexDirection::Column).flex_grow(1.0)
             .padding_top(px(insets.get().top as f32))
-            .padding_bottom(px(insets.get().bottom as f32)).background_color(Color::hex(if focus.get().is_some(){VIEWER}else{IVORY})))) {
-            PhotoLibrary(photos: photos,focus:focus,logo:whisker_asset::asset!("remio-brand.webp"))
+            .padding_bottom(px(insets.get().bottom as f32)).background_color(backdrop_color(darkness.get())))) {
+            PhotoLibrary(photos: photos, vertical_insets:computed(move || (insets.get().top + insets.get().bottom) as f32),backdrop:darkness,logo:whisker_asset::asset!("remio-brand.webp"))
         }
     }
 }

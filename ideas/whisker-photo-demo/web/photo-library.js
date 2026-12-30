@@ -84,8 +84,8 @@ class PhotoLibrary extends HTMLElement {
     super();
     const root = this.attachShadow({ mode: 'open' });
     root.innerHTML = `
-      <link rel="stylesheet" href="${new URL('./photo-library.css', import.meta.url)}">
-      <link rel="stylesheet" href="${new URL('./liquid-glass-button.css', import.meta.url)}">
+      <link rel="stylesheet" media="not all" href="${new URL('./photo-library.css', import.meta.url)}">
+      <link rel="stylesheet" media="not all" href="${new URL('./liquid-glass-button.css', import.meta.url)}">
       <div class="library-content">
         <main>
           <h1 class="library-title">
@@ -202,8 +202,13 @@ class PhotoLibrary extends HTMLElement {
       </dialog>`;
     this.stylesReady = Promise.all([...root.querySelectorAll('link[rel="stylesheet"]')].map(link =>
       new Promise((resolve, reject) => {
-        if (link.sheet) return resolve();
-        link.onload = resolve;
+        // Keep Safari's first paint independent of the gallery stylesheets.
+        const apply = () => {
+          link.media = 'all';
+          resolve();
+        };
+        if (link.sheet) return apply();
+        link.onload = apply;
         link.onerror = () => reject(new Error('Failed to load ' + link.href));
       })
     ));
@@ -574,7 +579,10 @@ class PhotoLibrary extends HTMLElement {
   }
 
   render(state) {
-    if (!this.state) this.setAttribute('data-ready', '');
+    if (!this.hasAttribute('data-ready')) {
+      this.setAttribute('data-ready', '');
+      this.dispatchEvent(new Event('library-ready'));
+    }
     const reset = this.state?.revision !== state.revision;
     this.state = state;
     if (reset) {

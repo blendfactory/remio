@@ -130,7 +130,21 @@ try {
     await command('Page.navigate', {url: origin + '/'});
     await waitFor("document.getElementById('photo-library')?.shadowRoot?.querySelector('#select-mode')");
     assert.equal(await evalJS(`getComputedStyle(${root}.host).display`), 'none');
-    assert.equal(await evalJS("getComputedStyle(document.getElementById('library-startup')).display"), 'grid');
+    await waitFor("document.getElementById('library-startup')?.hidden === false");
+    await evalJS(`(() => {
+      const overlay = document.getElementById('library-startup');
+      const hop = overlay.querySelector('.family-member').getAnimations()[0];
+      window.startupTiming = {};
+      const watch = () => {
+        const fade = overlay.getAnimations()[0];
+        if (fade && fade.startTime !== null) {
+          window.startupTiming.visible = fade.startTime - hop.startTime;
+          window.startupTiming.fade = fade.effect.getTiming().duration;
+        }
+        if (overlay.isConnected) requestAnimationFrame(watch);
+      };
+      requestAnimationFrame(watch);
+    })()`);
     styles.resolve();
     const tile = `${root}.querySelector('.tile')`;
     await waitFor(`${tile}?.hasAttribute('aria-busy')`);
@@ -142,6 +156,10 @@ try {
     assert.equal(await evalJS(`getComputedStyle(${tile}.querySelector('span')).display`), 'none');
     assert.equal(await evalJS(`${tile}.getAttribute('aria-label')`), 'Photo 1');
     assert.equal(await evalJS(`${tile}.title`), '');
+    await waitFor("!document.getElementById('library-startup')");
+    assert.ok(await evalJS('window.startupTiming.visible >= 850'));
+    assert.equal(await evalJS('window.startupTiming.fade'), 240);
+    assert.ok(await evalJS(`!${root}.host.inert`));
     previews.resolve();
     await waitFor(`${tile}.querySelector('canvas') && !${tile}.hasAttribute('aria-busy')`);
     assert.deepEqual(await rect(tile), before);

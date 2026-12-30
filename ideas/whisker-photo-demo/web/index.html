@@ -26,17 +26,34 @@
       body { margin: 0; background: var(--brand-ivory); }
       html[data-photo-detail], html[data-photo-detail] body { background: #000; color-scheme: dark; }
       /* Shadow DOM stylesheet links do not block the first paint. */
-      #photo-library:not([data-ready]), #library-startup { display: none; }
-      #photo-library:not([data-ready]) + #library-startup {
+      #photo-library:not([data-ready]), #library-startup[hidden] { display: none; }
+      #library-startup {
+        position: fixed;
+        inset: 0;
+        z-index: 10;
         display: grid;
-        min-height: 100dvh;
         place-items: center;
+        background: var(--brand-ivory);
         color: var(--brand-muted);
         font: 15px system-ui, sans-serif;
       }
+      #library-startup svg { width: 116px; max-width: 40vw; }
       @media (prefers-reduced-motion: no-preference) {
-        #library-startup { animation: startup 150ms 180ms backwards; }
-        @keyframes startup { from { opacity: 0; } }
+        #library-startup svg { animation: arrive 160ms ease-out; }
+        .family-member { animation: hop 900ms ease-in-out infinite; }
+        .family-member.child { animation-delay: 120ms; }
+        .family-member.right { animation-delay: 240ms; }
+        .family-heart { animation: float-heart 900ms ease-in-out infinite; }
+        @keyframes arrive { from { opacity: 0; transform: translateY(5px); } }
+        @keyframes hop {
+          0%, 44%, 100% { transform: translateY(0); }
+          20% { transform: translateY(-5px); }
+        }
+        @keyframes float-heart {
+          0%, 24% { opacity: 0; transform: translateY(7px); }
+          50%, 72% { opacity: 1; }
+          100% { opacity: 0; transform: translateY(-6px); }
+        }
       }
       #shared-panel {
         position: fixed; inset: 0; margin: 0; padding: 0; border: 0;
@@ -52,7 +69,49 @@
   <body>
     <dialog id="shared-panel"><div id="whisker-root"></div></dialog>
     <remio-library id="photo-library"></remio-library>
-    <div id="library-startup" role="status">読み込み中…</div>
+    <div id="library-startup" role="status" aria-label="写真を読み込み中" hidden>
+      <svg viewBox="0 0 120 132" aria-hidden="true">
+        <ellipse cx="60" cy="114" rx="31" ry="3" fill="var(--brand-evergreen)" opacity=".09"/>
+        <path class="family-heart" fill="var(--brand-peach)" d="M60 24C56 21 51 18 51 14a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 4-5 7-9 10Z"/>
+        <path d="M24 68v-9q0-4 4-7l27-19q5-4 10 0l27 19q4 3 4 7v9"
+          fill="none" stroke="var(--brand-evergreen)" stroke-width="8" stroke-linecap="round"/>
+        <g fill="#b6d2c1">
+          <path d="M24 82v4q0 17 20 17h32q20 0 20-17v-4" fill="none" stroke="#b6d2c1" stroke-width="12" stroke-linecap="round"/>
+          <circle class="family-member" cx="38" cy="68" r="7"/>
+          <circle class="family-member right" cx="82" cy="68" r="7"/>
+        </g>
+        <g fill="var(--brand-peach)">
+          <circle class="family-member child" cx="60" cy="71" r="7"/>
+          <path d="M52 109V90a8 8 0 0 1 16 0v19Z"/>
+        </g>
+      </svg>
+    </div>
+    <script>
+      // Start before module downloads. Fast visits skip the animation entirely.
+      const library = document.getElementById('photo-library');
+      const startup = document.getElementById('library-startup');
+      let firstFrame;
+      const showStartup = setTimeout(() => {
+        if (!library.isConnected || new URLSearchParams(location.search).has('gallery')) return;
+        library.inert = true;
+        startup.hidden = false;
+        firstFrame = new Promise(resolve => requestAnimationFrame(resolve));
+      }, 180);
+      library.addEventListener('library-ready', async () => {
+        clearTimeout(showStartup);
+        if (!startup.hidden) {
+          const shownAt = await firstFrame;
+          const remaining = 900 - (performance.now() - shownAt);
+          if (remaining > 0) await new Promise(resolve => setTimeout(resolve, remaining));
+          if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            const fade = startup.animate([{opacity: 1}, {opacity: 0}], {duration: 240, easing: 'ease-in-out'});
+            await fade.finished.catch(() => {});
+          }
+          library.inert = false;
+        }
+        startup.remove();
+      }, {once: true});
+    </script>
     <input id="photo-file" type="file" multiple accept="image/*,image/heic,image/heif,image/heic-sequence,image/heif-sequence,.heic,.heif,.heics,.heifs,.dng" hidden>
     <script type="module">
       import "./photo-upload.js";
@@ -63,7 +122,10 @@
         await document.getElementById('photo-library')?.stylesReady;
         await init();
       } catch (error) {
-        document.getElementById('library-startup').textContent = '読み込めませんでした。ページを再読み込みしてください。';
+        clearTimeout(showStartup);
+        startup.hidden = false;
+        startup.removeAttribute('aria-label');
+        startup.textContent = '読み込めませんでした。ページを再読み込みしてください。';
         throw error;
       }
     </script>

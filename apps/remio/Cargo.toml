@@ -20,3 +20,4 @@ whisker-config = ["whisker-cng/generate"]
 whisker.workspace = true
 whisker-cng.workspace = true
 remio-photos = { path = "../../features/photos" }
+whisker-status-bar.workspace = true

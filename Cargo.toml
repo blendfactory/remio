@@ -8,3 +8,4 @@ whisker = "=0.19.3"
 whisker-cng = { version = "=0.19.3", default-features = false }
 remio-tokens = { path = "packages/remio-tokens" }
 remio-ui = { path = "packages/remio-ui" }
+whisker-status-bar = "=0.14.5"

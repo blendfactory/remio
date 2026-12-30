@@ -21,6 +21,12 @@ fn slide(index: usize, dx: f64, dy: f64) -> usize {
 
 #[whisker::main]
 fn app() -> Element {
+    on_mount(|| {
+        use whisker_status_bar::{StatusBarStyle, WhiskerStatusBar};
+        if let Err(error) = WhiskerStatusBar::set_style(StatusBarStyle::Dark) {
+            eprintln!("Failed to set status bar style: {error:?}");
+        }
+    });
     let index = signal(0usize);
     let start = signal(None::<(f64, f64)>);
     render! {

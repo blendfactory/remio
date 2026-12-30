@@ -451,6 +451,7 @@ dependencies = [
  "remio-photos",
  "whisker",
  "whisker-cng",
+ "whisker-status-bar",
 ]
 
 [[package]]
@@ -472,6 +473,7 @@ dependencies = [
  "whisker-asset",
  "whisker-cng",
  "whisker-image",
+ "whisker-status-bar",
 ]
 
 [[package]]
@@ -1025,6 +1027,18 @@ dependencies = [
  "whisker-protocol",
  "whisker-style",
  "whisker-value",
+]
+
+[[package]]
+name = "whisker-status-bar"
+version = "0.14.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "16aeae3448c80f4c240791c69aeca91a88f9c875f53128214c23fe091bbef0d4"
+dependencies = [
+ "anyhow",
+ "serde",
+ "whisker",
+ "whisker-plugin",
 ]
 
 [[package]]

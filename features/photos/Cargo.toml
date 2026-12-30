@@ -8,3 +8,4 @@ publish = false
 remio-tokens.workspace = true
 whisker.workspace = true
 remio-ui.workspace = true
+whisker-image = "=0.14.9"

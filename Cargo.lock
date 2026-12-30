@@ -449,8 +449,12 @@ name = "remio"
 version = "0.1.0"
 dependencies = [
  "remio-photos",
+ "remio-tokens",
  "whisker",
+ "whisker-asset",
  "whisker-cng",
+ "whisker-router",
+ "whisker-safe-area",
  "whisker-status-bar",
 ]
 
@@ -461,12 +465,14 @@ dependencies = [
  "remio-tokens",
  "remio-ui",
  "whisker",
+ "whisker-image",
 ]
 
 [[package]]
 name = "remio-preview"
 version = "0.1.0"
 dependencies = [
+ "remio-photos",
  "remio-tokens",
  "remio-ui",
  "whisker",
@@ -488,6 +494,7 @@ version = "0.1.0"
 dependencies = [
  "remio-tokens",
  "whisker",
+ "whisker-image",
  "whisker-input",
  "whisker-safe-area",
 ]

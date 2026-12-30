@@ -1,5 +1,8 @@
 fn main() {
     whisker_cng::run(|app| {
+        app.project_plugin::<whisker_asset::WhiskerAsset>(|c| {
+            c.dir("assets");
+        });
         app.name("Remio")
             .bundle_id("dev.remio.local")
             .background("#FBF8F1")

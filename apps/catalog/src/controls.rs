@@ -42,22 +42,15 @@ pub(super) enum Stage {
 #[component]
 fn entry(image: &'static str, name: &'static str, stage: Signal<Stage>) -> Element {
     render! {
-        View(style: row().gap(px(10))) {
-            View(style: css!(width: px(THUMBNAIL), height: px(THUMBNAIL), overflow: Overflow::Hidden,
-                background_color: Color::hex(MINT), border_radius: px(THUMB_RADIUS))) {
-                Image(src: whisker_asset::resolve(image), mode: ImageMode::AspectFill, style: css!(flex_grow: 1.0))
-            }
-            View(style: stack().gap(px(3))) {
-                Text(value: name, style: text_style(FILE_NAME, INK).font_weight(FontWeight::Bold))
-                Text(value: computed(move || match stage.get() {
-                    Stage::Ready => "変換済み",
-                    Stage::Failed => "送信に失敗しました",
-                    Stage::Saved => "可逆 AVIF で保存済み",
-                }.to_string()), style: computed(move || text_style(NOTICE, match stage.get(){
-                    Stage::Ready => MUTED, Stage::Failed => ERROR, Stage::Saved => EVERGREEN
-                })))
-            }
-        }
+        remio_ui::ListItem(src: whisker_asset::resolve(image), title: name,
+            subtitle: computed(move || match stage.get() {
+                Stage::Ready => "変換済み",
+                Stage::Failed => "送信に失敗しました",
+                Stage::Saved => "可逆 AVIF で保存済み",
+            }.to_owned()),
+            subtitle_color: computed(move || match stage.get() {
+                Stage::Ready => MUTED, Stage::Failed => ERROR, Stage::Saved => EVERGREEN
+            }))
     }
 }
 

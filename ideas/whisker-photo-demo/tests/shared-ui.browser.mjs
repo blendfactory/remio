@@ -7,7 +7,8 @@ import { paddedJpeg, jpeg } from './fixtures.mjs';
 import { tmpdir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const app = resolve(import.meta.dirname, '../web');
+import { checkGallery } from './gallery-checks.mjs';
+const app = process.env.REMIO_WEB_ROOT || resolve(import.meta.dirname, '../web');
 const prefix = '夏休みの家族旅行_海辺の散歩_📷_';
 const filenames = [prefix + '0042.jpg', prefix + '0043.jpg', 'keep.jpg'];
 const uploads = [];
@@ -19,7 +20,13 @@ const server = createServer(async (request, response) => {
     response.setHeader('Content-Type', 'application/json');
     response.end(JSON.stringify(payload));
   };
-  if (pathname === '/api/photos') return json({ photos: searchParams.get('q') === 'few' ? photos.slice(0, 4) : photos, more: false, can_delete: true });
+  if (pathname === '/api/photos') {
+    const after = searchParams.get('after');
+    const start = after ? photos.findIndex(photo => photo.id === after) + 1 : 0;
+    const query = searchParams.get('q');
+    const matches = query === 'few' ? photos.slice(0, 4) : query === 'none' ? [] : photos.slice(start);
+    return json({ photos: matches, more: false, can_delete: true });
+  }
   if (pathname.startsWith('/api/photos/')) {
     if (pathname.endsWith('/info')) return json({ title: 'Linked photo ' + pathname.split('/')[3], bytes: jpeg.length, mime: 'image/jpeg', exif: { make: 'Fixture camera', iso: 320 } });
     if (request.method === 'DELETE') {
@@ -41,7 +48,7 @@ const server = createServer(async (request, response) => {
     response.setHeader('Content-Type', 'image/jpeg');
     return response.end(pathname === '/fixture.jpg' ? jpeg : paddedJpeg);
   }
-  const file = resolve(app, pathname === '/' ? 'index.html' : '.' + pathname);
+  const file = resolve(app, '.' + pathname + (pathname.endsWith('/') ? 'index.html' : ''));
   if (file.startsWith(app + '/')) {
     try {
       const type = { '.webp': 'image/webp', '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.wasm': 'application/wasm' }[extname(file)];
@@ -104,7 +111,7 @@ try {
   };
   await command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await command('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
-  await command('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/?shared-ui` });
+  const origin = `http://127.0.0.1:${server.address().port}`;
   const root = "document.getElementById('photo-library').shadowRoot";
   const panel = "document.getElementById('shared-panel')";
   const byId = id => `${root}.getElementById('${id}')`;
@@ -115,59 +122,63 @@ try {
     }
     await delay(300);
   };
-  await waitFor(`Boolean(document.getElementById('photo-library')?.shadowRoot?.querySelector('.tile canvas'))`);
-  await tap(296, 808);
-  await waitFor("document.getElementById('whisker-root').shadowRoot.activeElement?.tagName === 'INPUT'");
-  await command('Input.insertText', {text: 'few'});
-  await tap(331, 800);
-  await waitFor(`${root}.querySelectorAll('.tile').length === 4`);
-  await tap(296, 808);
-  await waitFor(`${panel}.open`);
-  await tap(340, 740);
-  await waitFor(`!${panel}.open`);
-  assert.equal(await evalJS(`${root}.querySelectorAll('.tile').length`), 4);
+  await checkGallery({command, evalJS, waitFor, tap, origin});
+  if (!process.env.REMIO_ORIGINAL_ONLY) {
+    await command('Page.navigate', { url: origin + '/?shared-ui' });
+    await waitFor(`Boolean(document.getElementById('photo-library')?.shadowRoot?.querySelector('.tile canvas'))`);
+    await tap(296, 808);
+    await waitFor("document.getElementById('whisker-root').shadowRoot.activeElement?.tagName === 'INPUT'");
+    await command('Input.insertText', {text: 'few'});
+    await tap(331, 800);
+    await waitFor(`${root}.querySelectorAll('.tile').length === 4`);
+    await tap(296, 808);
+    await waitFor(`${panel}.open`);
+    await tap(340, 740);
+    await waitFor(`!${panel}.open`);
+    assert.equal(await evalJS(`${root}.querySelectorAll('.tile').length`), 4);
 
-  await evalJS(`(async () => {
-    const input = document.getElementById('photo-file');
-    const data = new DataTransfer();
-    const padded = await (await fetch('/padded.jpg')).blob();
-    const small = await (await fetch('/fixture.jpg')).blob();
-    const names = ${JSON.stringify(filenames)};
-    for (const [index, blob] of [padded, padded, small].entries()) {
-      const name = names[index];
-      data.items.add(new File([blob], name, {type:'image/jpeg'}));
-    }
-    input.files = data.files;
-    input.dispatchEvent(new Event('change'));
-  })()`);
-  await waitFor(`${panel}.open && ${byId('save')}.textContent === '3件をアップロード'`);
-  assert.equal(uploads.length, 0);
-  await tap(180, 808);
-  await waitFor(`${byId('upload-notice')}.textContent.includes('3件中3件')`);
-  assert.equal(uploads.length, 3);
-  // Truncation must only affect the label, never the stored filename.
-  assert.deepEqual(uploads.map(upload => upload.title).sort(), [...filenames].sort());
-  assert.ok(uploads.every(upload => upload.mode === 'avif-only' && upload.bytes > 0));
-  await tap(145, 130);
-  await waitFor(`!${panel}.open`);
-  await tap(55, 120);
-  await waitFor(`!${byId('photo-detail')}.hidden`);
-  const title = await evalJS(`${byId('photo-title')}.textContent`);
-  const confirm = async () => {
-    await click('detail-menu-toggle');
-    await click('delete');
-    await waitFor(`${panel}.open && ${panel}.dataset.panel === 'delete'`);
-    await delay(200);
-  };
-  await confirm();
-  await tap(217, 455);
-  await waitFor(`!${panel}.open`);
-  assert.deepEqual(deletes, []);
-  await confirm();
-  await tap(308, 454);
-  await waitFor(`${byId('photo-detail')}.hidden && !${panel}.open`);
-  assert.deepEqual(deletes, [title.replace('Photo ', '')]);
-  console.log('PASS: shared search, glass dismissal, AVIF batch upload, delete cancellation and confirmation');
+    await evalJS(`(async () => {
+      const input = document.getElementById('photo-file');
+      const data = new DataTransfer();
+      const padded = await (await fetch('/padded.jpg')).blob();
+      const small = await (await fetch('/fixture.jpg')).blob();
+      const names = ${JSON.stringify(filenames)};
+      for (const [index, blob] of [padded, padded, small].entries()) {
+        const name = names[index];
+        data.items.add(new File([blob], name, {type:'image/jpeg'}));
+      }
+      input.files = data.files;
+      input.dispatchEvent(new Event('change'));
+    })()`);
+    await waitFor(`${panel}.open && ${byId('save')}.textContent === '3件をアップロード'`);
+    assert.equal(uploads.length, 0);
+    await tap(180, 808);
+    await waitFor(`${byId('upload-notice')}.textContent.includes('3件中3件')`);
+    assert.equal(uploads.length, 3);
+    // Truncation must only affect the label, never the stored filename.
+    assert.deepEqual(uploads.map(upload => upload.title).sort(), [...filenames].sort());
+    assert.ok(uploads.every(upload => upload.mode === 'avif-only' && upload.bytes > 0));
+    await tap(145, 130);
+    await waitFor(`!${panel}.open`);
+    await tap(55, 120);
+    await waitFor(`!${byId('photo-detail')}.hidden`);
+    const title = await evalJS(`${byId('photo-title')}.textContent`);
+    const confirm = async () => {
+      await click('detail-menu-toggle');
+      await click('delete');
+      await waitFor(`${panel}.open && ${panel}.dataset.panel === 'delete'`);
+      await delay(200);
+    };
+    await confirm();
+    await tap(217, 455);
+    await waitFor(`!${panel}.open`);
+    assert.deepEqual(deletes, []);
+    await confirm();
+    await tap(308, 454);
+    await waitFor(`${byId('photo-detail')}.hidden && !${panel}.open`);
+    assert.deepEqual(deletes, [title.replace('Photo ', '')]);
+    console.log('PASS: shared search, glass dismissal, AVIF batch upload, delete cancellation and confirmation');
+  }
 } finally {
   chrome.kill();
   server.close();

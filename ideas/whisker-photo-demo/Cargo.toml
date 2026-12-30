@@ -26,3 +26,4 @@ whisker-input-web = "=0.14.9"
 whisker-image = "=0.14.9"
 whisker-image-web = "=0.14.9"
 unicode-segmentation = "1.13"
+remio-photos = { path = "../../features/photos" }

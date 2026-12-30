@@ -189,6 +189,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "remio-photos"
+version = "0.1.0"
+dependencies = [
+ "remio-tokens",
+ "remio-ui",
+ "whisker",
+ "whisker-image",
+]
+
+[[package]]
 name = "remio-tokens"
 version = "0.1.0"
 
@@ -198,6 +208,7 @@ version = "0.1.0"
 dependencies = [
  "remio-tokens",
  "whisker",
+ "whisker-image",
  "whisker-input",
  "whisker-safe-area",
 ]
@@ -210,6 +221,7 @@ dependencies = [
  "heifer-hevc-dec",
  "heifer-isobmff",
  "js-sys",
+ "remio-photos",
  "remio-tokens",
  "remio-ui",
  "serde",

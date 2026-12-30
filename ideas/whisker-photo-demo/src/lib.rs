@@ -7,6 +7,7 @@ use whisker_web::{
 };
 
 mod conversion;
+mod gallery;
 mod library;
 mod shared;
 mod upload;
@@ -132,6 +133,9 @@ struct State {
 
 #[whisker::main]
 pub fn app() -> Element {
+    if gallery::enabled() {
+        return render! { gallery::Browser {} };
+    }
     let library = Library::new();
     let upload = Upload::new();
     library.refresh();

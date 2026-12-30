@@ -78,3 +78,16 @@ npx wrangler@4.171.0 r2 bucket lifecycle list remio-phase0-samples
 上記の Web ビルド後、写真ライブラリの URL に `?shared-ui` を付けると、検索欄と「閉じる」ボタン、写真追加シート、削除確認に `remio-ui` の部品を使う。パラメータを外すと従来の操作に戻る。切り替わるのは表示と操作だけで、接続先の API は同じ。実際のライブラリに接続すると保存・削除も反映される。
 
 実データを使わずに確認するには、このディレクトリで `node tests/shared-ui.browser.mjs` を実行する。ローカルの模擬 API と一時プロファイルの Chrome で検索、検索欄を閉じた後の絞り込み、3枚の変換・送信、削除のキャンセルと確定を検証する。macOS の標準パス以外では環境変数 `CHROME_PATH` に Chrome の実行ファイルを指定する。
+
+### 共通画面の検証
+
+通常の URL は従来の一覧と詳細を開く。`?shared-ui` は共通操作部品の検証用。`?gallery` は既存 API から写真を12枚ずつ読み込む閲覧用の共通画面。ピンチ操作、フィルムストリップの連続操作、Exif 表示、削除などの確認には従来版を使う。
+
+検証用 Worker に同梱する場合は、apps/remio と apps/catalog の Web ビルド後にリポジトリのルートで `node apps/scripts/stage-preview.mjs <Workerの静的ファイルのディレクトリ>` を実行する。`/gallery/` は同梱写真6枚のサンプル、`/catalog/` は UI カタログ。
+
+以下はこのデモのディレクトリで同じ Chrome とフォント環境を使って実行する。旧版と新版の静的ファイルを別々に用意し、一覧と詳細の画像を比較する。ブラウザテストの写真 API はモックを使用する。
+
+```sh
+REMIO_ORIGINAL_ONLY=1 REMIO_WEB_ROOT="$OLD_ASSETS" REMIO_SCREENSHOTS="$BEFORE" node tests/shared-ui.browser.mjs
+REMIO_BASELINE="$BEFORE" REMIO_SCREENSHOTS="$AFTER" REMIO_WEB_ROOT="$NEW_ASSETS" REMIO_CHECK_CLIENTS=1 node tests/shared-ui.browser.mjs
+```

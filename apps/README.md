@@ -5,9 +5,9 @@
 | 場所 | 責務 |
 | --- | --- |
 | [remio](remio/) | アプリの起点。現時点では未接続の写真画面を表示する |
-| [catalog](catalog/) | 配色・文字・ボタン・登録状態・写真を確認する UI カタログ |
+| [catalog](catalog/) | 配色・文字・ボタン・検索・登録状態・写真を確認する UI カタログ |
 | [features/photos](../features/photos/) | 写真ライブラリ画面。カタログ用の写真には依存しない |
-| [remio-ui](../packages/remio-ui/) | 見出し、アクションボタン、選択ボタン、進捗バー。画面固有の操作は呼び出し元が渡す |
+| [remio-ui](../packages/remio-ui/) | 見出し、アクションボタン、選択ボタン、進捗バー、Liquid Glass ボタン、検索フィールド、ボトムシート、確認ダイアログ。画面固有の操作は呼び出し元が渡す |
 | [remio-tokens](../packages/remio-tokens/) | デモから抽出した色、文字サイズ、余白、角丸、タップ領域の値 |
 
 ## UI カタログ
@@ -18,8 +18,9 @@
 | --- | --- |
 | 配色 | ブランドカラーと文字・写真背景の用途、16進カラーコード |
 | 文字 | 12〜22 px の7段階を日本語とファイル名で比較 |
-| ボタン | 通常・無効を切り替え、主要・補助・削除のボタンを押す。無効時は操作結果が変わらない |
-| 登録 | 送信前・一部失敗・完了を切り替える。「一部失敗」から「再試行」で進捗が半分から完了に変わる |
+| ボタン | 通常・無効を切り替え、主要・補助・削除のボタンを押す。無効時は操作結果が変わらない。削除の確認ダイアログでキャンセルと確定を試す |
+| 検索 | 画像上の「選択」と「完了」を切り替え、＋で登録シートを開く。「湖」で検索すると1件、「山」で0件、×で全件に戻る |
+| 登録 | 送信前・一部失敗・完了を切り替える。ボトムシートとページで状態を共有する。「一部失敗」から「再試行」で進捗が半分から完了に変わる |
 | 写真 | 横スワイプまたは前後のボタンで2枚の写真を切り替える |
 
 色や寸法は [remio-tokens](../packages/remio-tokens/src/lib.rs) に定義する。ボタンの背景色と文字色は `ButtonKind::colors()` で組み合わせ、`cargo test -p remio-tokens` で通常状態のコントラストを確認できる。[remio-ui](../packages/remio-ui/src/lib.rs) の `ActionButton` は `kind`、`disabled`、`action` で外観と操作を指定する。`Choice` は `choice_group()` を設定した親に並べる。`ProgressBar` は 0〜1 の割合を受け取り、画面側で進捗の説明を併記する。
@@ -87,3 +88,9 @@ Whisker 0.19.3 の取得時に Git LFS が `examples/livecities/assets/models/ta
 cd apps/catalog
 XCODE_XCCONFIG_FILE="$PWD/../ios-simulator.xcconfig" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=lfs.fetchexclude GIT_CONFIG_VALUE_0='examples/**' whisker run ios --no-hot-patch
 ```
+
+### 写真ライブラリの共通 UI
+
+- `LiquidGlassButton` は半透明の背景とぼかし、押下時の拡大を組み合わせる。`round_label` を指定すると円形になり、その文字列が読み上げ用の名前になる。
+- `SearchField` は入力中の `query` を呼び出し元と共有する。検索キーと検索ボタン、クリア操作が `on_search` を呼び出す。
+- `BottomSheet` と `ConfirmDialog` はスクロール領域の外で画面ルートの `Show` に配置する。背景タップと戻る操作は閉じる処理を呼び出す。確定時の処理と表示状態は呼び出し元が管理する。

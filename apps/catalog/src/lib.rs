@@ -11,6 +11,17 @@ use whisker_safe_area::safe_area_insets;
 mod controls;
 mod foundations;
 mod photos;
+mod search;
+use remio_ui::{BottomSheet, ConfirmDialog};
+use search::Search;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Overlay {
+    Closed,
+    Sheet,
+    Delete,
+}
+
 use controls::{Buttons, Upload};
 use foundations::{Palette, Typography};
 use photos::Photos;
@@ -40,6 +51,7 @@ enum Page {
     Colors,
     Type,
     Buttons,
+    Search,
     Upload,
     Photos,
 }
@@ -53,6 +65,11 @@ fn app() -> Element {
         }
     });
     let insets = safe_area_insets();
+    let overlay = signal(Overlay::Closed);
+    let last = signal("ボタンを押して動作を確認できます");
+    let state = signal(controls::Stage::Ready);
+    let close = move |()| overlay.set(Overlay::Closed);
+    let open = move |()| overlay.set(Overlay::Sheet);
     let page = signal(Page::Colors);
     render! {
         View(style: computed(move || stack().flex_grow(1.0).align_items(AlignItems::Center)
@@ -72,6 +89,7 @@ fn app() -> Element {
                     Choice(label: "配色", selected: computed(move || page.get()==Page::Colors), action: move |()| page.set(Page::Colors))
                     Choice(label: "文字", selected: computed(move || page.get()==Page::Type), action: move |()| page.set(Page::Type))
                     Choice(label: "ボタン", selected: computed(move || page.get()==Page::Buttons), action: move |()| page.set(Page::Buttons))
+                    Choice(label: "検索", selected: computed(move || page.get()==Page::Search), action: move |()| page.set(Page::Search))
                     Choice(label: "登録", selected: computed(move || page.get()==Page::Upload), action: move |()| page.set(Page::Upload))
                     Choice(label: "写真", selected: computed(move || page.get()==Page::Photos), action: move |()| page.set(Page::Photos))
                 }
@@ -80,10 +98,21 @@ fn app() -> Element {
                 View(style: stack().padding(px(INSET)).padding_top(px(SMALL_GAP)).padding_bottom(px(40))) {
                     Show(when: move || page.get()==Page::Colors) { Palette {} }
                     Show(when: move || page.get()==Page::Type) { Typography {} }
-                    Show(when: move || page.get()==Page::Buttons) { Buttons {} }
-                    Show(when: move || page.get()==Page::Upload) { Upload {} }
+                    Show(when: move || page.get()==Page::Buttons) { Buttons(last: last, delete: move |()| overlay.set(Overlay::Delete)) }
+                    Show(when: move || page.get()==Page::Search) { Search(open: open) }
+                    Show(when: move || page.get()==Page::Upload) { Upload(state: state, open: open) }
                     Show(when: move || page.get()==Page::Photos) { Photos {} }
                 }
+            }
+            Show(when: move || overlay.get()==Overlay::Sheet) {
+                BottomSheet(title: "写真を登録", on_close: close) {
+                    controls::Queue(state: state)
+                }
+            }
+            Show(when: move || overlay.get()==Overlay::Delete) {
+                ConfirmDialog(title: "写真を削除しますか？", message: "デモのため写真は削除されません。",
+                    confirm_label: "削除する", kind: ButtonKind::Destructive, on_cancel: close,
+                    on_confirm: move |()| { last.set("削除を確認しました"); close(()); })
             }
         }
     }

@@ -26,6 +26,10 @@ pub const THUMB_RADIUS: i32 = 8;
 pub const PILL_RADIUS: i32 = TARGET / 2;
 pub const SHEET_RADIUS: i32 = 24;
 
+pub const GLASS_SIZE: i32 = 48;
+pub const GLASS_BLUR: i32 = 3;
+pub const SEARCH_RADIUS: i32 = 26;
+
 pub type ColorPair = (u32, u32);
 
 #[derive(Clone, Copy, PartialEq, Eq)]

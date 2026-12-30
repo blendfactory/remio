@@ -1,8 +1,7 @@
 use super::*;
 
 #[component]
-pub fn buttons() -> Element {
-    let last = signal("ボタンを押して動作を確認できます");
+pub fn buttons(last: RwSignal<&'static str>, delete: Callback) -> Element {
     let locked = signal(false);
     render! {
         View(style: stack()) {
@@ -16,8 +15,8 @@ pub fn buttons() -> Element {
                 ActionButton(label: "アップロード", kind: ButtonKind::Primary, disabled: locked, action: move |()| last.set("アップロードを押しました"))
                 Text(value: "補助的な操作", style: text_style(NOTICE,MUTED))
                 ActionButton(label: "キャンセル", disabled: locked, action: move |()| last.set("キャンセルを押しました"))
-                Text(value: "取り消せない操作", style: text_style(NOTICE,MUTED))
-                ActionButton(label: "削除する", kind: ButtonKind::Destructive, disabled: locked, action: move |()| last.set("削除するを押しました"))
+                Text(value: "確認ダイアログ", style: text_style(NOTICE,MUTED))
+                ActionButton(label: "削除する", kind: ButtonKind::Destructive, disabled: locked, action: delete)
                 Text(value: computed(move || last.get().to_string()), style: text_style(NOTICE,MUTED))
             }
             Heading(label: "サイズと余白")
@@ -34,7 +33,7 @@ pub fn buttons() -> Element {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Stage {
+pub(super) enum Stage {
     Ready,
     Failed,
     Saved,
@@ -63,8 +62,7 @@ fn entry(image: &'static str, name: &'static str, stage: Signal<Stage>) -> Eleme
 }
 
 #[component]
-pub fn upload() -> Element {
-    let state = signal(Stage::Ready);
+pub fn upload(state: RwSignal<Stage>, open: Callback) -> Element {
     render! {
         View(style: stack()) {
             Heading(label: "登録状態のプレビュー")
@@ -74,25 +72,30 @@ pub fn upload() -> Element {
                 }
                 Text(value: "写真の送信や保存は行いません。", style: text_style(NOTICE, MUTED))
             }
+            ActionButton(label: "ボトムシートを開く", action: open)
+            View(style: panel()) { Queue(state: state) }
+        }
+    }
+}
+
+#[component]
+pub fn queue(state: RwSignal<Stage>) -> Element {
+    render! {
+        View(style: stack()) {
             View(style: remio_ui::choice_group()) {
                 Choice(label: "送信前", selected: computed(move || state.get()==Stage::Ready), action: move |()| state.set(Stage::Ready))
                 Choice(label: "一部失敗", selected: computed(move || state.get()==Stage::Failed), action: move |()| state.set(Stage::Failed))
                 Choice(label: "完了", selected: computed(move || state.get()==Stage::Saved), action: move |()| state.set(Stage::Saved))
             }
-            View(style: panel().background_color(Color::hex(MINT))) {
-                View(style: panel().background_color(Color::hex(IVORY))) {
-                    Text(value: "写真を登録", style: text_style(SHEET_TITLE, INK).font_weight(FontWeight::Bold))
-                    Entry(image: "photo-10.jpg", name: "湖と森.jpg", stage: computed(move || if state.get()==Stage::Ready {Stage::Ready} else {Stage::Saved}))
-                    Entry(image: "photo-16.jpg", name: "海辺.jpg", stage: state)
-                    ProgressBar(progress: computed(move || match state.get(){Stage::Ready=>0.0, Stage::Failed=>0.5, Stage::Saved=>1.0}))
-                    Text(value: computed(move || match state.get(){
-                        Stage::Ready=>"2枚の写真を選択中", Stage::Failed=>"2枚中1枚を保存しました", Stage::Saved=>"2枚とも保存しました"
-                    }.to_string()), style: text_style(NOTICE, MUTED))
-                    ActionButton(label: computed(move || match state.get(){
-                        Stage::Ready=>"アップロード", Stage::Failed=>"再試行", Stage::Saved=>"最初に戻る"
-                    }.to_string()), kind: ButtonKind::Primary, action: move |()| state.set(if state.get()==Stage::Saved {Stage::Ready} else {Stage::Saved}))
-                }
-            }
+            Entry(image: "photo-10.jpg", name: "湖と森.jpg", stage: computed(move || if state.get()==Stage::Ready {Stage::Ready} else {Stage::Saved}))
+            Entry(image: "photo-16.jpg", name: "海辺.jpg", stage: state)
+            ProgressBar(progress: computed(move || match state.get(){Stage::Ready=>0.0, Stage::Failed=>0.5, Stage::Saved=>1.0}))
+            Text(value: computed(move || match state.get(){
+                Stage::Ready=>"2枚の写真を選択中", Stage::Failed=>"2枚中1枚を保存しました", Stage::Saved=>"2枚とも保存しました"
+            }.to_string()), style: text_style(NOTICE, MUTED))
+            ActionButton(label: computed(move || match state.get(){
+                Stage::Ready=>"アップロード", Stage::Failed=>"再試行", Stage::Saved=>"最初に戻る"
+            }.to_string()), kind: ButtonKind::Primary, action: move |()| state.set(if state.get()==Stage::Saved {Stage::Ready} else {Stage::Saved}))
         }
     }
 }

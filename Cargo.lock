@@ -487,6 +487,8 @@ version = "0.1.0"
 dependencies = [
  "remio-tokens",
  "whisker",
+ "whisker-input",
+ "whisker-safe-area",
 ]
 
 [[package]]
@@ -952,6 +954,16 @@ name = "whisker-image"
 version = "0.14.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0243f2f7931c4193484c8aa2a8e619f8313aa9003d8346ac64d68a170ec33a62"
+dependencies = [
+ "serde",
+ "whisker",
+]
+
+[[package]]
+name = "whisker-input"
+version = "0.14.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69236978513304fdf4520453328751a9407d8f13d4e24826c75f48dab33f20ca"
 dependencies = [
  "serde",
  "whisker",

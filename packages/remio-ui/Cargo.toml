@@ -7,3 +7,5 @@ publish = false
 [dependencies]
 remio-tokens.workspace = true
 whisker.workspace = true
+whisker-input = "=0.14.9"
+whisker-safe-area = "=0.14.9"

@@ -55,9 +55,14 @@ export async function checkGallery({command, evalJS, waitFor, tap, origin}) {
       if (hero) {
         const motion = hero.getAnimations()[0];
         const frames = motion.effect.getKeyframes();
+        // A viewport-fixed fade delays Safari's translucent toolbar tint until cleanup.
+        const layer = root.querySelector('.behind-detail, .hero-backdrop');
+        const box = layer.getBoundingClientRect();
         return {
           compositedProperties: frames.every(k => k.transform && k.clipPath &&
             !('width' in k || 'height' in k || 'left' in k || 'top' in k)),
+          pageFade: getComputedStyle(layer).position === 'absolute' &&
+            box.top <= 0 && box.bottom >= innerHeight - 1,
           inert: root.querySelector('.library-content').inert,
           hidden: [...root.querySelectorAll('.hero-target > *')].every(e => getComputedStyle(e).visibility === 'hidden'),
         };
@@ -66,14 +71,17 @@ export async function checkGallery({command, evalJS, waitFor, tap, origin}) {
     }
   })()`);
   const settled = `!${original}.querySelector('.hero,.hero-backdrop,.hero-target,.leaving,.behind-detail')`;
-  assert.deepEqual(await animate('#close'), {compositedProperties:true, inert:false, hidden:true});
+  assert.deepEqual(await animate('#close'), {compositedProperties:true, pageFade:true, inert:false, hidden:true});
   await waitFor(settled);
-  assert.deepEqual(await animate('.tile'), {compositedProperties:true, inert:true, hidden:true});
+  await evalJS('window.scrollTo(0, 160)');
+  await waitFor('window.scrollY === 160');
+  assert.deepEqual(await animate('.tile:nth-child(7)'), {compositedProperties:true, pageFade:true, inert:true, hidden:true});
   await waitFor(settled);
   assert.equal(await evalJS(`getComputedStyle(${original}.querySelector('.library-content')).display`), 'none');
   // Interrupt a return transition before it can remove the newly opened image.
   await animate('#close');
-  await evalJS(`${original}.querySelector('.tile').click()`);
+  assert.equal(await evalJS('window.scrollY'), 160);
+  await evalJS(`${original}.querySelector('.tile:nth-child(7)').click()`);
   await waitFor(`!${original}.querySelector('#photo-detail').hidden && ${settled}`);
   assert.equal(await evalJS(`getComputedStyle(${original}.querySelector('.photo-frame.current')).visibility`), 'visible');
   await command('Emulation.setEmulatedMedia', {features:[{name:'prefers-reduced-motion',value:'reduce'}]});

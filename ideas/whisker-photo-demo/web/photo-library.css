@@ -1,4 +1,5 @@
 :host {
+  position: relative;
   display: block;
   background: var(--brand-ivory);
   color: var(--brand-ink);
@@ -416,9 +417,11 @@ dialog .toolbar { justify-content: space-between; }
   .filmstrip button { transition: opacity 140ms ease; }
 }
 .filmstrip canvas { width: 100%; height: 100%; display: block; object-fit: cover; }
+/* Safari keeps the previous toolbar tint while a fixed layer covers the
+   viewport. Anchor both fades to the page and only pin the moving photo. */
 :host([data-detail-page]) .library-content.behind-detail {
   display: block;
-  position: fixed;
+  position: absolute;
   inset: var(--gallery-offset) 0 0;
   overflow: hidden;
   background: var(--brand-ivory);
@@ -432,7 +435,7 @@ dialog .toolbar { justify-content: space-between; }
 @keyframes reveal-detail-controls { from { opacity: 0; } }
 .tile.hero-target:focus-visible { outline-color: transparent; }
 .tile.hero-target > *, .tile.hero-target::after { visibility: hidden; }
-.hero-backdrop { position: fixed; inset: 0; z-index: 4; background: #000; pointer-events: none; }
+.hero-backdrop { position: absolute; inset: 0; z-index: 4; background: #000; pointer-events: none; }
 .hero { position: fixed; top: 0; left: 0; z-index: 5; pointer-events: none; }
 #detail-notice, #share-notice {
   padding: 5px 14px 0;

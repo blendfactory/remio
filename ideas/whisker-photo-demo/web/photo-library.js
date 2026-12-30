@@ -1386,7 +1386,7 @@ class PhotoLibrary extends HTMLElement {
     const backdrop = opening ? this.detailPage : document.createElement('div');
     if (opening) {
       grid.inert = true;
-      grid.style.setProperty('--gallery-offset', -this.galleryScrollTop + 'px');
+      grid.style.setProperty('--gallery-offset', (window.scrollY - this.galleryScrollTop) + 'px');
       grid.classList.add('behind-detail');
     } else {
       backdrop.className = 'hero-backdrop';

@@ -1,5 +1,5 @@
 use super::*;
-use whisker::css::{BackdropFilter, Border, BorderStyle, TransformFn};
+use whisker::css::{BackdropFilter, Border, BorderStyle, TextAlign, TransformFn};
 use whisker_input::{Input, InputRef, ReturnKey};
 
 fn translucent(rgb: u32, alpha: f32) -> Color {
@@ -50,7 +50,7 @@ pub fn liquid_glass_button(
                 let scale: f32 = if pressed.get() {1.15} else {1.0};
                 sized.transform([TransformFn::Scale(scale.into(),scale.into())])
             })) {
-                Text(value: label, style: text_style(if round {SHEET_TITLE} else {BODY},INK).font_weight(FontWeight::Bold))
+                Text(value: label, style: text_style(if round {SHEET_TITLE} else {BODY},INK).min_width(px(32)).text_align(TextAlign::Center).font_weight(FontWeight::Bold))
             }
         }
     }
@@ -78,7 +78,7 @@ pub fn search_field(
                     style: Css::new().width(px(TARGET)).height(px(TARGET)).cursor(Cursor::Pointer)
                         .align_items(AlignItems::Center).justify_content(JustifyContent::Center),
                     on_tap: move |_| { query.set(String::new()); field.clear(); on_search.call(); }) {
-                    Text(value: "×", style: text_style(SHEET_TITLE,WHITE))
+                    Text(value: "×", style: text_style(SHEET_TITLE,WHITE).width(px(32)).text_align(TextAlign::Center))
                 }
             }
             View(accessibility: Accessibility::new().role(AccessibilityRole::Button).label("検索"),

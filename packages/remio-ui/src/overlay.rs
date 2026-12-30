@@ -19,7 +19,7 @@ fn modal(on_close: Callback, bottom: bool, children: Children) -> Element {
     let body = signal(children.clone());
     let insets = safe_area_insets();
     render! {
-        View(style: computed(move || cover().align_items(AlignItems::Center)
+        View(style: computed(move || cover().z_index(10).align_items(AlignItems::Center)
             .padding_left(px(insets.get().leading as f32)).padding_right(px(insets.get().trailing as f32))
             .justify_content(if bottom {JustifyContent::FlexEnd} else {JustifyContent::Center}))) {
             View(style: cover().background_color(Color::rgba(19,26,22,0.68)), on_tap: move |_| on_close.call()) {}

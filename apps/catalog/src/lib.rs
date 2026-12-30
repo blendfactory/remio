@@ -6,6 +6,7 @@ use whisker::{
 };
 use whisker_asset::asset;
 use whisker_image::{Image, ImageMode};
+use whisker_router::{Outlet, Router, routes};
 use whisker_safe_area::safe_area_insets;
 
 mod controls;
@@ -64,6 +65,16 @@ fn app() -> Element {
             eprintln!("Failed to set status bar style: {error:?}");
         }
     });
+    // Whisker's Android back dispatcher is installed by Router.
+    render! {
+        Router(routes: routes! {
+            Stack { Route(path: "", component: Catalog) }
+        }) { Outlet {} }
+    }
+}
+
+#[component]
+fn catalog() -> Element {
     let insets = safe_area_insets();
     let overlay = signal(Overlay::Closed);
     let last = signal("ボタンを押して動作を確認できます");

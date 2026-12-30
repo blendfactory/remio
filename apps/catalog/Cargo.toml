@@ -25,3 +25,4 @@ whisker-image = "=0.14.9"
 whisker-asset = "=0.14.9"
 whisker-status-bar.workspace = true
 whisker-safe-area = "=0.14.9"
+whisker-router = "=0.14.8"

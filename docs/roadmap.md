@@ -46,6 +46,8 @@ Expand one jurisdiction or region at a time rather than launching worldwide at o
 
 The [shared UI catalog](adr/0010-share-client-ui-in-a-rust-workspace.md) can be used to evaluate Whisker on iOS and Android during Phase 0. These checks do not commit Remio to a mobile framework or release.
 
+For the current native client evaluation, support only the latest stable Android and iOS releases. The [client setup guide](../apps/README.md) lists the current version targets and simulator limitations.
+
 Native mobile applications are deferred. Reconsider them when evidence shows that manual web upload is a material adoption barrier, reliable large background transfers or deep photo-library integration are required, offline operation becomes essential, or target relatives cannot use the web experience effectively.
 
 ## Open roadmap decisions

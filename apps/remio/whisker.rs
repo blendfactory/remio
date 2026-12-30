@@ -10,14 +10,14 @@ fn main() {
             a.package("dev.remio.local")
                 .application_id("dev.remio.local")
                 .launcher_activity(".MainActivity")
-                .min_sdk(24)
-                .target_sdk(34);
+                .min_sdk(37)
+                .target_sdk(37);
         });
 
         app.ios(|i| {
             i.bundle_id("dev.remio.local")
                 .scheme("Remio")
-                .deployment_target("15.0");
+                .deployment_target("27.3.1");
         });
     });
 }

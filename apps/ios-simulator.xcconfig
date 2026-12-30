@@ -1,0 +1,2 @@
+// Xcode 27.3 provides the iOS 27.3 simulator without the 27.3.1 patch.
+IPHONEOS_DEPLOYMENT_TARGET[sdk=iphonesimulator*][config=Debug] = 27.3

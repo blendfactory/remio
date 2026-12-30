@@ -10,6 +10,10 @@
 | [remio-ui](../packages/remio-ui/) | Whisker の見出しとボタン。画面固有の操作は呼び出し元が渡す |
 | [remio-tokens](../packages/remio-tokens/) | デモから抽出した色、文字サイズ、余白、角丸、タップ領域の値 |
 
+## モバイルの検証対象
+
+2026-12-30 時点で、カタログとアプリの対象は最新安定版の [Android 17](https://developer.android.com/about/versions/17)（API 37）と [iOS 27.3.1](https://developer.apple.com/news/releases/release-20261221k/) に限定する。両アプリの `whisker.rs` で Android の最低 API とターゲット API、iOS の最低バージョンを指定する。Android の最低 API は同じ API 37 内の更新を区別しない。
+
 ## ローカル確認
 
 Rust 1.99.0 と Whisker CLI 0.19.3 で開発する。リポジトリのルートから実行する。
@@ -25,22 +29,33 @@ cargo check --workspace --locked --target wasm32-unknown-unknown
 
 各アプリの Web 出力はディレクトリ内の `gen/web/dist/` に生成される。開発時は各アプリのディレクトリで `whisker run web` を実行する。
 
-Apple Silicon の iOS Simulator は Xcode と Git LFS、Android は SDK・NDK・JDK と端末またはエミュレータを用意する。対象の Rust ターゲットだけを追加する。
+Apple Silicon の iOS Simulator は Xcode 27.3 と Git LFS、Android は SDK Platform 37.0・NDK 30・JDK 17 と端末またはエミュレータを用意する。対象の Rust ターゲットだけを追加する。
 
 ```sh
 rustup target add aarch64-apple-ios-sim
-(cd apps/catalog && whisker run ios)
+(cd apps/catalog && XCODE_XCCONFIG_FILE="$PWD/../ios-simulator.xcconfig" whisker run ios)
+(cd apps/remio && XCODE_XCCONFIG_FILE="$PWD/../ios-simulator.xcconfig" whisker run ios)
 ```
 
 ```sh
 # macOS で SDK を標準の場所にインストールした場合
 export ANDROID_HOME="$HOME/Library/Android/sdk"
-export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370"
 export JAVA_HOME="$(/usr/libexec/java_home -v 17)"
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 rustup target add aarch64-linux-android
 (cd apps/catalog && whisker run android)
 ```
+
+### 検証環境の注意点
+
+- Xcode 27.3 で取得できる iOS 27.3 Simulator は、最低バージョンが 27.3.1 のアプリをインストールできない。[シミュレータ用設定](ios-simulator.xcconfig) は Debug の iOS Simulator ビルドだけ下限を 27.3 にする。実機向けと Release の下限は 27.3.1 のまま維持する。
+- Android 17 の AOSP イメージは `system-images;android-37.2;default;arm64-v8a` を使用する。Command-line Tools 19.0 で作成した仮想端末が起動しない場合、対象端末の `~/.android/avd/<端末名>.ini` を確認する。API 37.2 の端末で `target=android-0` と誤記されている場合は、停止中に `target=android-37` に修正する。イメージのパスは変更しない。
+- Whisker 0.19.3 が生成する Android プロジェクトでは、D8 が API 37 を未サポートと警告する。配布前に対応ツールチェーンで再検証する。
+
+### ステータスバーの確認
+
+同じ端末、画面の向き、表示倍率で標準の設定画面とカタログを比較する。時計、電波、バッテリーの下端が欠けず、明るい背景で読めることを確認する。Android では `adb shell wm density` と `adb shell dumpsys window displays` で表示密度、切り欠き、ステータスバーの領域を記録する。
 
 ### 写真表示の確認
 
@@ -56,5 +71,5 @@ Whisker 0.19.3 の取得時に Git LFS が `examples/livecities/assets/models/ta
 
 ```sh
 cd apps/catalog
-GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=lfs.fetchexclude GIT_CONFIG_VALUE_0='examples/**' whisker run ios --no-hot-patch
+XCODE_XCCONFIG_FILE="$PWD/../ios-simulator.xcconfig" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=lfs.fetchexclude GIT_CONFIG_VALUE_0='examples/**' whisker run ios --no-hot-patch
 ```

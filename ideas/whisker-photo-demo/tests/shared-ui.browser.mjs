@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const app = resolve(import.meta.dirname, '../web');
+const prefix = '夏休みの家族旅行_海辺の散歩_📷_';
+const filenames = [prefix + '0042.jpg', prefix + '0043.jpg', 'keep.jpg'];
 const uploads = [];
 const deletes = [];
 const photos = Array.from({length:30}, (_, i) => String(i + 1)).map((id, i) => ({ id, title: `Photo ${i + 1}`, mime: 'image/jpeg' }));
@@ -29,7 +31,7 @@ const server = createServer(async (request, response) => {
     if (request.method === 'PUT') {
       let bytes = 0;
       for await (const part of request) bytes += part.length;
-      uploads.push({ bytes, type: request.headers['content-type'], mode: request.headers['x-remio-storage-mode'] });
+      uploads.push({ bytes, title: decodeURIComponent(request.headers['x-remio-title']), type: request.headers['content-type'], mode: request.headers['x-remio-storage-mode'] });
       await delay(180);
       return response.writeHead(204).end();
     }
@@ -130,7 +132,9 @@ try {
     const data = new DataTransfer();
     const padded = await (await fetch('/padded.jpg')).blob();
     const small = await (await fetch('/fixture.jpg')).blob();
-    for (const [blob, name] of [[padded, 'first.jpg'], [padded, 'second.jpg'], [small, 'keep.jpg']]) {
+    const names = ${JSON.stringify(filenames)};
+    for (const [index, blob] of [padded, padded, small].entries()) {
+      const name = names[index];
       data.items.add(new File([blob], name, {type:'image/jpeg'}));
     }
     input.files = data.files;
@@ -141,6 +145,8 @@ try {
   await tap(180, 808);
   await waitFor(`${byId('upload-notice')}.textContent.includes('3件中3件')`);
   assert.equal(uploads.length, 3);
+  // Truncation must only affect the label, never the stored filename.
+  assert.deepEqual(uploads.map(upload => upload.title).sort(), [...filenames].sort());
   assert.ok(uploads.every(upload => upload.mode === 'avif-only' && upload.bytes > 0));
   await tap(145, 130);
   await waitFor(`!${panel}.open`);

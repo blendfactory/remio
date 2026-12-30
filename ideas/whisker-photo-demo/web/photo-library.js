@@ -15,7 +15,7 @@ export function formatBytes(bytes) {
     unit++;
   }
   const rounded = size < 10 ? Math.round(size * 10) / 10 : Math.round(size);
-  return `${rounded} ${units[unit]}`;
+  return `${rounded}\u00a0${units[unit]}`;
 }
 window.remioFormatBytes = formatBytes;
 

@@ -11,5 +11,5 @@ test('photo sizes use compact decimal units without rounding small files to zero
     [0, '0 B'], [507, '507 B'], [999, '999 B'], [1000, '1 KB'],
     [1500, '1.5 KB'], [528809, '529 KB'], [460127, '460 KB'],
     [999999, '1 MB'], [1240000, '1.2 MB'], [1000000000, '1 GB'],
-  ]) assert.equal(formatBytes(bytes), text);
+  ]) assert.equal(formatBytes(bytes), text.replace(' ', '\u00a0'));
 });

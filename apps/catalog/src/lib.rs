@@ -1,22 +1,47 @@
 use remio_tokens::*;
-use remio_ui::{ActionButton, Heading};
-use std::rc::Rc;
+use remio_ui::{ActionButton, Choice, Heading, ProgressBar, text_style};
 use whisker::{
-    css::{AlignItems, Color, FlexDirection, JustifyContent, Overflow},
+    css::{AlignItems, Color, FlexDirection, FontWeight, JustifyContent, Overflow},
     prelude::*,
-    runtime::view::Element,
 };
 use whisker_asset::asset;
 use whisker_image::{Image, ImageMode};
+use whisker_safe_area::safe_area_insets;
 
-fn slide(index: usize, dx: f64, dy: f64) -> usize {
-    if dx.abs() < 40.0 || dx.abs() <= dy.abs() {
-        index
-    } else if dx < 0.0 {
-        1
-    } else {
-        0
-    }
+mod controls;
+mod foundations;
+mod photos;
+use controls::{Buttons, Upload};
+use foundations::{Palette, Typography};
+use photos::Photos;
+
+fn row() -> Css {
+    Css::new()
+        .flex_direction(FlexDirection::Row)
+        .align_items(AlignItems::Center)
+        .gap(px(GAP))
+}
+
+fn stack() -> Css {
+    Css::new()
+        .flex_direction(FlexDirection::Column)
+        .gap(px(GAP))
+}
+
+fn panel() -> Css {
+    stack()
+        .padding(px(INSET))
+        .background_color(Color::hex(WHITE))
+        .border_radius(px(SHEET_RADIUS))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Page {
+    Colors,
+    Type,
+    Buttons,
+    Upload,
+    Photos,
 }
 
 #[whisker::main]
@@ -27,40 +52,39 @@ fn app() -> Element {
             eprintln!("Failed to set status bar style: {error:?}");
         }
     });
-    let index = signal(0usize);
-    let start = signal(None::<(f64, f64)>);
+    let insets = safe_area_insets();
+    let page = signal(Page::Colors);
     render! {
-        View(style: css!(flex_grow: 1.0, flex_direction: FlexDirection::Column,
-            background_color: Color::hex(IVORY), align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center, gap: px(GAP))) {
-            Heading(label: "Remio")
-            View(
-                style: css!(width: px(280), height: px(280), border_radius: px(16), overflow: Overflow::Hidden),
-                on_touchstart: move |e| start.set(Some((e.detail.x, e.detail.y))),
-                on_touchcancel: move |_| start.set(None),
-                on_touchend: move |e| {
-                    if let Some((x,y)) = start.get() {
-                        index.set(slide(index.get(),e.detail.x-x,e.detail.y-y));
-                        start.set(None);
+        View(style: computed(move || stack().flex_grow(1.0).align_items(AlignItems::Center)
+            .padding_top(px(insets.get().top as f32 + 16.0))
+            .padding_left(px(insets.get().leading as f32)).padding_right(px(insets.get().trailing as f32))
+            .padding_bottom(px(insets.get().bottom as f32))
+            .background_color(Color::hex(IVORY)))) {
+            View(style: stack().width(percent(100)).max_width(px(540))
+                .padding_left(px(INSET)).padding_right(px(INSET))) {
+                View(style: row().justify_content(JustifyContent::SpaceBetween)) {
+                    View(accessibility: Accessibility::new().label("Remio"), style: css!(width: px(148), height: px(44))) {
+                        Image(src: asset!("remio-brand.webp"), mode: ImageMode::AspectFit, style: css!(flex_grow: 1.0))
                     }
+                    Text(value: "UI カタログ", style: text_style(FILE_NAME, MUTED).font_weight(FontWeight::Bold))
                 }
-            ) {
-                Image(src: computed(move || if index.get()==0 {asset!("photo-10.jpg")} else {asset!("photo-16.jpg")}),
-                    mode: ImageMode::AspectFill, style: css!(flex_grow: 1.0))
+                View(style: remio_ui::choice_group()) {
+                    Choice(label: "配色", selected: computed(move || page.get()==Page::Colors), action: move |()| page.set(Page::Colors))
+                    Choice(label: "文字", selected: computed(move || page.get()==Page::Type), action: move |()| page.set(Page::Type))
+                    Choice(label: "ボタン", selected: computed(move || page.get()==Page::Buttons), action: move |()| page.set(Page::Buttons))
+                    Choice(label: "登録", selected: computed(move || page.get()==Page::Upload), action: move |()| page.set(Page::Upload))
+                    Choice(label: "写真", selected: computed(move || page.get()==Page::Photos), action: move |()| page.set(Page::Photos))
+                }
             }
-            Text(value: computed(move || format!("{} / 2", index.get()+1)), style: css!(font_size: px(BODY), color: Color::hex(MUTED)))
-            View(style: css!(flex_direction: FlexDirection::Row, gap: px(GAP))) {
-                ActionButton(label: "前の写真", primary: false, action: Rc::new(move || index.set(0)) as Rc<dyn Fn()>)
-                ActionButton(label: "次の写真", primary: true, action: Rc::new(move || index.set(1)) as Rc<dyn Fn()>)
+            ScrollView(style: Css::new().width(percent(100)).max_width(px(540)).flex_grow(1.0).flex_basis(px(0))) {
+                View(style: stack().padding(px(INSET)).padding_top(px(SMALL_GAP)).padding_bottom(px(40))) {
+                    Show(when: move || page.get()==Page::Colors) { Palette {} }
+                    Show(when: move || page.get()==Page::Type) { Typography {} }
+                    Show(when: move || page.get()==Page::Buttons) { Buttons {} }
+                    Show(when: move || page.get()==Page::Upload) { Upload {} }
+                    Show(when: move || page.get()==Page::Photos) { Photos {} }
+                }
             }
         }
     }
-}
-
-#[test]
-fn horizontal_swipe_only() {
-    assert_eq!(slide(0, -50., 2.), 1);
-    assert_eq!(slide(1, 50., 2.), 0);
-    assert_eq!(slide(1, 50., 60.), 1);
-    assert_eq!(slide(0, -10., 0.), 0);
 }

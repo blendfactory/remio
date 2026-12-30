@@ -473,6 +473,7 @@ dependencies = [
  "whisker-asset",
  "whisker-cng",
  "whisker-image",
+ "whisker-safe-area",
  "whisker-status-bar",
 ]
 
@@ -1027,6 +1028,15 @@ dependencies = [
  "whisker-protocol",
  "whisker-style",
  "whisker-value",
+]
+
+[[package]]
+name = "whisker-safe-area"
+version = "0.14.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0938abd13b0abfb93c49875295078f304a4e0ceac6f73efb0eba8ffdab639fcf"
+dependencies = [
+ "whisker",
 ]
 
 [[package]]

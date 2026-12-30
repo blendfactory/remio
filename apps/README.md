@@ -5,10 +5,24 @@
 | 場所 | 責務 |
 | --- | --- |
 | [remio](remio/) | アプリの起点。現時点では未接続の写真画面を表示する |
-| [catalog](catalog/) | 共通部品の確認用。既存デモのサンプル写真2枚を同梱し、横スワイプとボタン操作を試す |
+| [catalog](catalog/) | 配色・文字・ボタン・登録状態・写真を確認する UI カタログ |
 | [features/photos](../features/photos/) | 写真ライブラリ画面。カタログ用の写真には依存しない |
-| [remio-ui](../packages/remio-ui/) | Whisker の見出しとボタン。画面固有の操作は呼び出し元が渡す |
+| [remio-ui](../packages/remio-ui/) | 見出し、アクションボタン、選択ボタン、進捗バー。画面固有の操作は呼び出し元が渡す |
 | [remio-tokens](../packages/remio-tokens/) | デモから抽出した色、文字サイズ、余白、角丸、タップ領域の値 |
+
+## UI カタログ
+
+リポジトリのルートから `(cd apps/catalog && whisker run web)` を実行する。カタログは[既存の写真ライブラリ](../ideas/whisker-photo-demo/web/photo-library.css)の値と[ブランドガイド](../docs/brand.md)を基にしている。ロゴとサンプル写真は同梱し、バックエンドに接続しない。
+
+| タブ | 確認できる内容 |
+| --- | --- |
+| 配色 | ブランドカラーと文字・写真背景の用途、16進カラーコード |
+| 文字 | 12〜22 px の7段階を日本語とファイル名で比較 |
+| ボタン | 通常・無効を切り替え、主要・補助・削除のボタンを押す。無効時は操作結果が変わらない |
+| 登録 | 送信前・一部失敗・完了を切り替える。「一部失敗」から「再試行」で進捗が半分から完了に変わる |
+| 写真 | 横スワイプまたは前後のボタンで2枚の写真を切り替える |
+
+色や寸法は [remio-tokens](../packages/remio-tokens/src/lib.rs) に定義する。ボタンの背景色と文字色は `ButtonKind::colors()` で組み合わせ、`cargo test -p remio-tokens` で通常状態のコントラストを確認できる。[remio-ui](../packages/remio-ui/src/lib.rs) の `ActionButton` は `kind`、`disabled`、`action` で外観と操作を指定する。`Choice` は `choice_group()` を設定した親に並べる。`ProgressBar` は 0〜1 の割合を受け取り、画面側で進捗の説明を併記する。
 
 ## モバイルの検証対象
 

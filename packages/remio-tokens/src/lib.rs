@@ -1,0 +1,12 @@
+pub const IVORY: u32 = 0xfbf8f1;
+pub const INK: u32 = 0x153b32;
+pub const EVERGREEN: u32 = 0x225d50;
+pub const MINT: u32 = 0xdcebe2;
+pub const MUTED: u32 = 0x435c51;
+pub const PEACH: u32 = 0xf3c6a8;
+pub const ERROR: u32 = 0x8b292d;
+pub const BODY: i32 = 15;
+pub const HEADING: i32 = 18;
+pub const GAP: i32 = 12;
+pub const BUTTON_RADIUS: i32 = 11;
+pub const TARGET: i32 = 44;

@@ -1,0 +1,10 @@
+[package]
+name = "remio-photos"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+remio-tokens.workspace = true
+whisker.workspace = true
+remio-ui.workspace = true

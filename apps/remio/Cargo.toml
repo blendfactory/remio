@@ -1,0 +1,22 @@
+[package]
+name = "remio"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["rlib"]
+
+[[bin]]
+name = "whisker-config"
+path = "whisker.rs"
+required-features = ["whisker-config"]
+test = false
+
+[features]
+whisker-config = ["whisker-cng/generate"]
+
+[dependencies]
+whisker.workspace = true
+whisker-cng.workspace = true
+remio-photos = { path = "../../features/photos" }

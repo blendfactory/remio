@@ -33,6 +33,8 @@ See [ADR-0003](adr/0003-private-web-experiment-and-staged-expansion.md).
 
 Use Whisker for the private experiment's interactive web UI. Build the application's screens and interactions in Rust targeting WebAssembly, including the photo library, Japanese search, and photo previews. The UI build must work without Node.js. Use browser APIs from Rust where needed for web platform features such as selecting a local file.
 
+The [client workspace](../apps/README.md) separates design values in `remio-tokens`, shared Whisker components in `remio-ui`, and screens in `features/`. Compose the app in `apps/remio` and exercise components with local fixtures in `apps/catalog`. Keep browser and OS integrations outside shared components. The existing demo and Worker remain independent during migration. See [ADR-0010](adr/0010-share-client-ui-in-a-rust-workspace.md).
+
 The [photo-library prototype](../ideas/whisker-photo-demo/README.md) exercised these interactions at desktop and mobile viewport widths in Chrome. On-device checks for Japanese IME composition and local photo selection are pending.
 
 ### Server-side application

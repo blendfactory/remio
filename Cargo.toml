@@ -1,0 +1,10 @@
+[workspace]
+members = ["apps/remio", "apps/catalog", "features/photos", "packages/remio-ui", "packages/remio-tokens"]
+exclude = ["ideas"]
+resolver = "2"
+
+[workspace.dependencies]
+whisker = "=0.19.3"
+whisker-cng = { version = "=0.19.3", default-features = false }
+remio-tokens = { path = "packages/remio-tokens" }
+remio-ui = { path = "packages/remio-ui" }

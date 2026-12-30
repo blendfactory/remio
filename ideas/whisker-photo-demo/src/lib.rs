@@ -8,6 +8,7 @@ use whisker_web::{
 
 mod conversion;
 mod library;
+mod shared;
 mod upload;
 use library::Library;
 use upload::Upload;
@@ -100,6 +101,15 @@ pub fn start() -> Result<(), JsValue> {
         whisker::ElementModuleDefinition::new("remio", [native_library_schema::element_provider()]),
         __whisker_module_definition(),
     );
+    let config = config
+        .with_module(
+            whisker_input::__whisker_element_module_definition(),
+            whisker_input_web::__whisker_module_definition(),
+        )
+        .with_module(
+            whisker_image::__whisker_element_module_definition(),
+            whisker_image_web::__whisker_module_definition(),
+        );
     whisker_web::run(config, __whisker_application)
         .map_err(|error| JsValue::from_str(&error.to_string()))
 }
@@ -170,32 +180,41 @@ pub fn app() -> Element {
         .expect("photo library state is serializable")
     });
 
+    let panel = signal(String::new());
+    let message = signal(String::new());
+    let deleting = signal(false);
     render! {
-        NativeLibrary(
-            state: state,
-            style: Css::new(),
-            on_action: move |event: LibraryEvent| {
-                let Action { name, value } = event.detail;
-                match name.as_str() {
-                    "search" => library.search(value),
-                    "retry" => library.retry(),
-                    "more" => library.more(),
-                    "select" => library.select(&value),
-                    "close" => library.close(),
-                    "deleted" => library.photo_deleted(),
-                    "previous" => library.step(false),
-                    "next" => library.step(true),
-                    "columns" => {
-                        if let Ok(columns @ (1 | 3 | 5 | 15)) = value.parse() {
-                            library.columns.set(columns);
+        View(style: Css::new().flex_grow(1.0)) {
+            NativeLibrary(
+                state: state,
+                style: Css::new(),
+                on_action: move |event: LibraryEvent| {
+                    let Action { name, value } = event.detail;
+                    match name.as_str() {
+                        "panel" => panel.set(value),
+                        "delete-message" => message.set(value),
+                        "deleting" => deleting.set(value == "true"),
+                        "search" => library.search(value),
+                        "retry" => library.retry(),
+                        "more" => library.more(),
+                        "select" => library.select(&value),
+                        "close" => library.close(),
+                        "deleted" => library.photo_deleted(),
+                        "previous" => library.step(false),
+                        "next" => library.step(true),
+                        "columns" => {
+                            if let Ok(columns @ (1 | 3 | 5 | 15)) = value.parse() {
+                                library.columns.set(columns);
+                            }
                         }
+                        "remove" => upload.remove(&value),
+                        "save" => upload.save(library),
+                        _ => {}
                     }
-                    "remove" => upload.remove(&value),
-                    "save" => upload.save(library),
-                    _ => {}
-                }
-            },
-        )
+                },
+            )
+            shared::Controls(panel: panel, library: library, upload: upload, message: message, deleting: deleting)
+        }
     }
 }
 

@@ -61,6 +61,7 @@ pub fn search_field(
     query: RwSignal<String>,
     placeholder: &'static str,
     on_search: Callback,
+    #[prop(default = 0)] max_length: u32,
 ) -> Element {
     let field = InputRef::new();
     let submit = move || {
@@ -70,7 +71,7 @@ pub fn search_field(
     render! {
         View(style: glass_surface(translucent(INK, 0.91), SEARCH_RADIUS)
             .flex_direction(FlexDirection::Row).padding_left(px(INSET)).padding_right(px(4)).min_height(px(SEARCH_RADIUS*2))) {
-            Input(text: query, input_ref: field, placeholder: placeholder, placeholder_color: "#dcebe2",
+            Input(text: query, max_length: max_length, input_ref: field, placeholder: placeholder, placeholder_color: "#dcebe2",
                 return_key: ReturnKey::Search, on_submit: move |_:String| submit(),
                 style: text_style(INPUT,WHITE).flex_grow(1.0).flex_basis(px(0)).height(px(TARGET)))
             Show(when: move || !query.get().is_empty()) {

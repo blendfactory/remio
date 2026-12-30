@@ -19,3 +19,9 @@ wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = ["Blob", "Crypto", "Document", "Event", "EventTarget", "File", "FileList", "HtmlInputElement", "Url", "Window"] }
 whisker = "=0.19.3"
 whisker-web = "=0.19.3"
+remio-ui = { path = "../../packages/remio-ui" }
+remio-tokens = { path = "../../packages/remio-tokens" }
+whisker-input = "=0.14.9"
+whisker-input-web = "=0.14.9"
+whisker-image = "=0.14.9"
+whisker-image-web = "=0.14.9"

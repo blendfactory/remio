@@ -10,6 +10,9 @@ const MAX_FILES: usize = 50;
 
 #[wasm_bindgen]
 extern "C" {
+    #[wasm_bindgen(js_name = remioFormatBytes)]
+    pub(crate) fn format_bytes(bytes: f64) -> String;
+
     #[wasm_bindgen(catch, js_name = remioPreparePhoto)]
     async fn prepare_photo(file: Blob) -> Result<JsValue, JsValue>;
 
@@ -29,12 +32,12 @@ thread_local! {
 
 #[derive(Clone, Serialize)]
 pub struct Entry {
-    id: String,
-    title: String,
-    bytes: u64,
-    status: &'static str,
-    notice: String,
-    preview: Option<Preview>,
+    pub(crate) id: String,
+    pub(crate) title: String,
+    pub(crate) bytes: u64,
+    pub(crate) status: &'static str,
+    pub(crate) notice: String,
+    pub(crate) preview: Option<Preview>,
 }
 
 #[derive(Deserialize)]
@@ -44,9 +47,9 @@ struct SavedPhoto {
 }
 
 #[derive(Clone, Deserialize, Serialize)]
-struct Preview {
-    preview_url: String,
-    bytes: u64,
+pub(crate) struct Preview {
+    pub(crate) preview_url: String,
+    pub(crate) bytes: u64,
 }
 
 impl Preview {
@@ -292,7 +295,13 @@ impl Upload {
                             }) => {
                                 saved += 1;
                                 FILES.with_borrow_mut(|files| files.remove(&id));
-                                ("saved", format!("可逆 AVIF で保存済み（{bytes} バイト）"))
+                                (
+                                    "saved",
+                                    format!(
+                                        "可逆 AVIF で保存済み · {}",
+                                        format_bytes(bytes as f64)
+                                    ),
+                                )
                             }
                             _ => ("failed", "保存結果を確認できませんでした。".into()),
                         }

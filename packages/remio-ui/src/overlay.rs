@@ -52,7 +52,8 @@ pub fn bottom_sheet(title: &'static str, on_close: Callback, children: Children)
 #[component]
 pub fn confirm_dialog(
     title: &'static str,
-    message: &'static str,
+    message: Signal<String>,
+    #[prop(default = Signal::from(false))] busy: Signal<bool>,
     confirm_label: &'static str,
     on_confirm: Callback,
     on_cancel: Callback,
@@ -65,8 +66,8 @@ pub fn confirm_dialog(
                 Heading(label: title)
                 Text(value: message, style: text_style(BODY,MUTED))
                 View(style: Css::new().flex_direction(FlexDirection::Row).gap(px(SMALL_GAP)).justify_content(JustifyContent::FlexEnd)) {
-                    ActionButton(label: "キャンセル", action: on_cancel)
-                    ActionButton(label: confirm_label, kind: kind, action: on_confirm)
+                    ActionButton(label: "キャンセル", disabled: busy, action: on_cancel)
+                    ActionButton(label: confirm_label, kind: kind, disabled: busy, action: on_confirm)
                 }
             }
         }

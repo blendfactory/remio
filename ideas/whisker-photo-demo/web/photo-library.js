@@ -4,7 +4,20 @@ import { mountLiquidGlassButton } from './liquid-glass-button.js';
 
 const steps = [1, 3, 5, 15];
 const raw = 'image/x-adobe-dng';
-const kilobytes = new Intl.NumberFormat('ja', { style: 'unit', unit: 'kilobyte', maximumFractionDigits: 0 });
+
+// Use decimal units throughout the gallery, including Whisker's upload rows.
+export function formatBytes(bytes) {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let unit = 0;
+  let size = bytes;
+  while (size >= 999.5 && unit < units.length - 1) {
+    size /= 1000;
+    unit++;
+  }
+  const rounded = size < 10 ? Math.round(size * 10) / 10 : Math.round(size);
+  return `${rounded} ${units[unit]}`;
+}
+window.remioFormatBytes = formatBytes;
 
 function photoLocation(id, url = new URL(location.href)) {
   if (id) url.searchParams.set('photo', id);
@@ -193,6 +206,26 @@ class PhotoLibrary extends HTMLElement {
     this.libraryActions = this.get('library-actions');
     this.detailPage = this.get('photo-detail');
     this.sheet = this.get('upload-sheet');
+    if (new URL(location.href).searchParams.has('shared-ui')) {
+      this.panel = document.getElementById('shared-panel');
+      const viewport = window.visualViewport;
+      const positionPanel = () => {
+        if (!viewport || !this.panel.open) return;
+        this.panel.style.height = viewport.height + 'px';
+        this.panel.style.top = viewport.offsetTop + 'px';
+      };
+      this.panel.addEventListener('toggle', () => {
+        for (const event of ['resize', 'scroll']) {
+          if (this.panel.open) viewport?.addEventListener(event, positionPanel);
+          else viewport?.removeEventListener(event, positionPanel);
+        }
+        positionPanel();
+      });
+      this.panel.oncancel = event => {
+        event.preventDefault();
+        this.closePanel();
+      };
+    }
     this.photoLink = photoLocationFromPage();
     this.onPhotoLocation = () => this.followPhotoLocation();
     this.media = root.querySelector('.media');
@@ -269,7 +302,7 @@ class PhotoLibrary extends HTMLElement {
         searchToggle.focus({ preventScroll: true });
       }
     };
-    searchToggle.onclick = () => setSearchOpen(true);
+    searchToggle.onclick = () => this.panel ? this.openPanel('search', '写真名で検索') : setSearchOpen(true);
     this.get('close-search').onclick = () => setSearchOpen(false);
     form.addEventListener('submit', event => {
       event.preventDefault();
@@ -640,7 +673,40 @@ class PhotoLibrary extends HTMLElement {
     }).filter(Boolean);
   }
 
+  openPanel(name, label) {
+    this.panel.dataset.panel = name;
+    this.panel.setAttribute('aria-label', label);
+    if (!this.panel.open) this.panel.showModal();
+    if (name === 'search') {
+      this.libraryActions.hidden = true;
+      this.get('search-toggle').setAttribute('aria-expanded', 'true');
+      // The web input can receive focus only after Whisker attaches it.
+      const surface = document.getElementById('whisker-root').shadowRoot;
+      this.searchMount = new MutationObserver(() => {
+        const input = surface.querySelector('input');
+        if (!input) return;
+        this.searchMount.disconnect();
+        input.focus({ preventScroll: true });
+      });
+      this.searchMount.observe(surface, { childList: true, subtree: true });
+    }
+    this.action('panel', name);
+  }
+
+  closePanel() {
+    if (this.deleting || !this.panel.open) return;
+    if (this.panel.dataset.panel === 'search') {
+      this.searchMount.disconnect();
+      this.libraryActions.hidden = this.selecting;
+      this.get('search-toggle').setAttribute('aria-expanded', 'false');
+      this.showFloatingActions();
+    }
+    this.panel.close();
+    this.action('panel', '');
+  }
+
   openSheet() {
+    if (this.panel) return this.openPanel('upload', '写真を追加');
     if (!this.sheet.open) this.sheet.showModal();
   }
 
@@ -678,7 +744,7 @@ class PhotoLibrary extends HTMLElement {
       }
       row.notice.dataset.status = entry.status;
       row.notice.textContent = entry.notice || (entry.preview
-        ? `変換済み · ${kilobytes.format(entry.preview.bytes / 1000)}`
+        ? `変換済み · ${formatBytes(entry.preview.bytes)}`
         : '変換待ち');
       if (entry.preview && row.image.hidden) {
         row.image.src = entry.preview.preview_url;
@@ -1088,7 +1154,7 @@ class PhotoLibrary extends HTMLElement {
       const date = exif?.captured_at?.replace(/^(\d{4}):(\d{2}):(\d{2})/, '$1/$2/$3');
       for (const [label, value] of [
         ['ファイル名', photo.title], ['保存形式', mime.split('/')[1]?.toUpperCase()],
-        ['容量', kilobytes.format(bytes / 1000)], ['撮影日時', date],
+        ['容量', formatBytes(bytes)], ['撮影日時', date],
         ['カメラ', camera], ['ISO', exif?.iso],
       ]) {
         if (!value) continue;
@@ -1109,12 +1175,17 @@ class PhotoLibrary extends HTMLElement {
     this.deleteTarget = this.photo;
     this.get('delete-target').textContent = this.photo.title;
     this.get('delete-notice').textContent = '';
+    if (this.panel) {
+      this.action('delete-message', this.photo.title);
+      return this.openPanel('delete', '写真を削除しますか？');
+    }
     this.get('delete-confirmation').showModal();
   }
 
   async deleteSelected() {
     const photo = this.deleteTarget;
-    const panel = this.get('delete-confirmation');
+    const panel = this.panel ?? this.get('delete-confirmation');
+    if (this.panel && panel.dataset.panel !== 'delete') return;
     if (!panel.open || !photo || this.deleting) return;
     this.deleting = true;
     const confirm = this.get('confirm-delete');
@@ -1122,15 +1193,24 @@ class PhotoLibrary extends HTMLElement {
     const notice = this.get('delete-notice');
     confirm.disabled = cancel.disabled = true;
     notice.textContent = '削除中…';
+    if (this.panel) {
+      this.action('deleting', 'true');
+      this.action('delete-message', photo.title + ' · 削除中…');
+    }
     try {
       await deletePhoto(photo.id);
       panel.close();
+      if (this.panel) this.action('panel', '');
       this.linkedPhoto = null;
       this.action('deleted');
     } catch (error) {
       notice.textContent = error.message;
     } finally {
       this.deleting = false;
+      if (this.panel) {
+        this.action('deleting', 'false');
+        if (panel.open) this.action('delete-message', photo.title + ' · ' + notice.textContent);
+      }
       confirm.disabled = cancel.disabled = false;
     }
   }
@@ -1379,3 +1459,11 @@ class PhotoLibrary extends HTMLElement {
 customElements.define('remio-library', PhotoLibrary);
 window.remioBindLibrary = (element, action) => { element.action = (name, value = '') => action(name, value); };
 window.remioRenderLibrary = (element, json) => element.render(JSON.parse(json));
+
+window.remioPanelAction = action => {
+  const library = document.getElementById('photo-library');
+  if (!library.panel?.open) return;
+  if (action === 'close') library.closePanel();
+  if (action === 'pick') library.get('pick-more').click();
+  if (action === 'delete') library.deleteSelected();
+};

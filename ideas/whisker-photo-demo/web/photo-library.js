@@ -200,6 +200,14 @@ class PhotoLibrary extends HTMLElement {
           <button id="confirm-delete" type="button">削除する</button>
         </div>
       </dialog>`;
+    this.stylesReady = Promise.all([...root.querySelectorAll('link[rel="stylesheet"]')].map(link =>
+      new Promise((resolve, reject) => {
+        if (link.sheet) return resolve();
+        link.onload = resolve;
+        link.onerror = () => reject(new Error('Failed to load ' + link.href));
+      })
+    ));
+    this.onInputMode = event => this.toggleAttribute('data-keyboard', event.type === 'keydown');
     this.grid = root.querySelector('.grid');
     this.onViewportResize = () => this.updateColumns();
     this.onPageScroll = () => this.updateFloatingActions();
@@ -401,6 +409,8 @@ class PhotoLibrary extends HTMLElement {
 
   connectedCallback() {
     this.showFloatingActions();
+    window.addEventListener('keydown', this.onInputMode, true);
+    window.addEventListener('pointerdown', this.onInputMode, true);
     window.addEventListener('resize', this.onViewportResize);
     window.addEventListener('scroll', this.onPageScroll, { passive: true });
     window.addEventListener('popstate', this.onPhotoLocation);
@@ -408,6 +418,8 @@ class PhotoLibrary extends HTMLElement {
 
   disconnectedCallback() {
     this.finishTransition?.();
+    window.removeEventListener('keydown', this.onInputMode, true);
+    window.removeEventListener('pointerdown', this.onInputMode, true);
     window.removeEventListener('resize', this.onViewportResize);
     window.removeEventListener('scroll', this.onPageScroll);
     window.removeEventListener('popstate', this.onPhotoLocation);
@@ -562,6 +574,7 @@ class PhotoLibrary extends HTMLElement {
   }
 
   render(state) {
+    if (!this.state) this.setAttribute('data-ready', '');
     const reset = this.state?.revision !== state.revision;
     this.state = state;
     if (reset) {
@@ -773,7 +786,8 @@ class PhotoLibrary extends HTMLElement {
   addTile(photo) {
     const tile = document.createElement('a');
     tile.className = 'tile';
-    tile.title = photo.title;
+    if (photo.mime !== raw) tile.setAttribute('aria-busy', 'true');
+    else tile.title = photo.title;
     tile.setAttribute('aria-label', photo.title);
     const title = document.createElement('span');
     title.textContent = photo.title;
@@ -1078,8 +1092,12 @@ class PhotoLibrary extends HTMLElement {
       }).then(() => {
         if (tile.isConnected) tile.append(snapshot(image, tile.classList.contains('tile') ? 320 : 96));
       }).catch(() => {
-        // The accessible filename remains actionable when a preview is unavailable.
+        // Keep the filename as a fallback for unavailable previews.
       }).finally(() => {
+        if (tile.hasAttribute('aria-busy')) {
+          tile.removeAttribute('aria-busy');
+          tile.title = tile.photo.title;
+        }
         this.inflight--;
         this.fillTiles();
       });

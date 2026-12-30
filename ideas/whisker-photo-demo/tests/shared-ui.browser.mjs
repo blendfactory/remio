@@ -14,8 +14,12 @@ const filenames = [prefix + '0042.jpg', prefix + '0043.jpg', 'keep.jpg'];
 const uploads = [];
 const deletes = [];
 const photos = Array.from({length:30}, (_, i) => String(i + 1)).map((id, i) => ({ id, title: `Photo ${i + 1}`, mime: 'image/jpeg' }));
+const styles = Promise.withResolvers();
+const previews = Promise.withResolvers();
 const server = createServer(async (request, response) => {
   const { pathname, searchParams } = new URL(request.url, 'http://localhost');
+  if (pathname.endsWith('.css')) await styles.promise;
+  if (pathname === '/fixture.jpg') await previews.promise;
   const json = payload => {
     response.setHeader('Content-Type', 'application/json');
     response.end(JSON.stringify(payload));
@@ -122,6 +126,45 @@ try {
     }
     await delay(300);
   };
+  if (!process.env.REMIO_ORIGINAL_ONLY) {
+    await command('Page.navigate', {url: origin + '/'});
+    await waitFor("document.getElementById('photo-library')?.shadowRoot?.querySelector('#select-mode')");
+    assert.equal(await evalJS(`getComputedStyle(${root}.host).display`), 'none');
+    assert.equal(await evalJS("getComputedStyle(document.getElementById('library-startup')).display"), 'grid');
+    styles.resolve();
+    const tile = `${root}.querySelector('.tile')`;
+    await waitFor(`${tile}?.hasAttribute('aria-busy')`);
+    const rect = element => evalJS(`${element}.getBoundingClientRect().toJSON()`);
+    const before = await rect(tile);
+    assert.equal((await rect(byId('select-mode'))).width, 64);
+    assert.equal((await rect(byId('pick'))).width, 48);
+    assert.equal((await rect(`${root}.querySelector('.library-logo')`)).width, 148);
+    assert.equal(await evalJS(`getComputedStyle(${tile}.querySelector('span')).display`), 'none');
+    assert.equal(await evalJS(`${tile}.getAttribute('aria-label')`), 'Photo 1');
+    assert.equal(await evalJS(`${tile}.title`), '');
+    previews.resolve();
+    await waitFor(`${tile}.querySelector('canvas') && !${tile}.hasAttribute('aria-busy')`);
+    assert.deepEqual(await rect(tile), before);
+    const outline = () => evalJS(`getComputedStyle(${tile}).outlineStyle`);
+    await tap(50,125);
+    await waitFor(`!${byId('photo-detail')}.hidden`);
+    await tap(32,30);
+    await waitFor(`${byId('photo-detail')}.hidden && !${root}.querySelector('.hero')`);
+    assert.equal(await outline(), 'none');
+    await command('Emulation.setTouchEmulationEnabled', {enabled:false});
+    await command('Emulation.setDeviceMetricsOverride', {width:1024,height:768,deviceScaleFactor:1,mobile:false});
+    await evalJS(`${byId('select-mode')}.focus()`);
+    for (const type of ['keyDown','keyUp']) await command('Input.dispatchKeyEvent', {type,key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+    assert.ok(await evalJS(`${root}.activeElement === ${tile}`));
+    assert.equal(await outline(), 'solid');
+    await command('Input.dispatchMouseEvent', {type:'mousePressed',x:80,y:140,button:'left',clickCount:1});
+    assert.equal(await outline(), 'none');
+    await command('Input.dispatchMouseEvent', {type:'mouseReleased',x:80,y:140,button:'left',clickCount:1});
+    await command('Emulation.setTouchEmulationEnabled', {enabled:true, maxTouchPoints:5});
+    console.log('PASS: delayed styles, stable skeletons and keyboard-only photo outlines');
+  }
+  styles.resolve();
+  previews.resolve();
   await checkGallery({command, evalJS, waitFor, tap, origin});
   if (!process.env.REMIO_ORIGINAL_ONLY) {
     await command('Page.navigate', { url: origin + '/?shared-ui' });
@@ -180,6 +223,8 @@ try {
     console.log('PASS: shared search, glass dismissal, AVIF batch upload, delete cancellation and confirmation');
   }
 } finally {
+  styles.resolve();
+  previews.resolve();
   chrome.kill();
   server.close();
   await rm(profile, {recursive: true, force: true, maxRetries: 3});

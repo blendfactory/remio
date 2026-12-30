@@ -7,6 +7,8 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <link rel="icon" href="data:,">
+    <link rel="preload" as="style" href="./photo-library.css">
+    <link rel="preload" as="style" href="./liquid-glass-button.css">
     <title>Remio — 写真ライブラリ</title>
     <style>
       html {
@@ -23,6 +25,19 @@
       }
       body { margin: 0; background: var(--brand-ivory); }
       html[data-photo-detail], html[data-photo-detail] body { background: #000; color-scheme: dark; }
+      /* Shadow DOM stylesheet links do not block the first paint. */
+      #photo-library:not([data-ready]), #library-startup { display: none; }
+      #photo-library:not([data-ready]) + #library-startup {
+        display: grid;
+        min-height: 100dvh;
+        place-items: center;
+        color: var(--brand-muted);
+        font: 15px system-ui, sans-serif;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        #library-startup { animation: startup 150ms 180ms backwards; }
+        @keyframes startup { from { opacity: 0; } }
+      }
       #shared-panel {
         position: fixed; inset: 0; margin: 0; padding: 0; border: 0;
         width: 100%; height: 100dvh; max-width: none; max-height: none;
@@ -37,13 +52,20 @@
   <body>
     <dialog id="shared-panel"><div id="whisker-root"></div></dialog>
     <remio-library id="photo-library"></remio-library>
+    <div id="library-startup" role="status">読み込み中…</div>
     <input id="photo-file" type="file" multiple accept="image/*,image/heic,image/heif,image/heic-sequence,image/heif-sequence,.heic,.heif,.heics,.heifs,.dng" hidden>
     <script type="module">
       import "./photo-upload.js";
       import "./photo-library.js";
       import "./gallery.js";
       import init from "./pkg/remio_whisker_photo_demo.js";
-      await init();
+      try {
+        await document.getElementById('photo-library')?.stylesReady;
+        await init();
+      } catch (error) {
+        document.getElementById('library-startup').textContent = '読み込めませんでした。ページを再読み込みしてください。';
+        throw error;
+      }
     </script>
   </body>
 </html>

@@ -146,10 +146,10 @@ impl Upload {
         }
         FILES.with_borrow_mut(|files| files.remove(id));
         self.entries.update(|entries| {
-            if let Some(index) = entries.iter().position(|entry| entry.id == id) {
-                if let Some(preview) = entries.remove(index).preview {
-                    preview.revoke();
-                }
+            if let Some(index) = entries.iter().position(|entry| entry.id == id)
+                && let Some(preview) = entries.remove(index).preview
+            {
+                preview.revoke();
             }
         });
         self.notice.set(String::new());

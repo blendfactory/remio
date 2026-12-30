@@ -155,10 +155,10 @@ impl Library {
                             current.can_delete = page.can_delete;
                         });
                         if self.pending_next.get_untracked() {
-                            if let Some(index) = self.selected.get_untracked() {
-                                if self.page.with(|page| index + 1 < page.photos.len()) {
-                                    self.selected.set(Some(index + 1));
-                                }
+                            if let Some(index) = self.selected.get_untracked()
+                                && self.page.with(|page| index + 1 < page.photos.len())
+                            {
+                                self.selected.set(Some(index + 1));
                             }
                             self.pending_next.set(false);
                         }

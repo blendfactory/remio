@@ -80,7 +80,7 @@ impl WhiskerModule for LibraryModule {
                 "state",
                 |view, value| {
                     if let WhiskerValue::String(json) = value {
-                        render_library(&view.library, &json);
+                        render_library(&view.library, json);
                     }
                     Ok(())
                 },

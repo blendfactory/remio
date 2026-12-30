@@ -164,15 +164,22 @@ pub fn iso_gain_metadata(payload: &[u8]) -> bool {
         return false;
     }
     let words: Vec<_> = payload[6..]
-        .chunks_exact(4)
-        .map(|word| u32::from_be_bytes(word.try_into().unwrap()))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .copied()
+        .map(u32::from_be_bytes)
         .collect();
-    if words.chunks_exact(2).any(|fraction| fraction[1] == 0)
+    if words
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .any(|fraction| fraction[1] == 0)
         || u64::from(words[0]) * u64::from(words[3]) == u64::from(words[2]) * u64::from(words[1])
     {
         return false;
     }
-    words[4..].chunks_exact(10).all(|channel| {
+    words[4..].as_chunks::<10>().0.iter().all(|channel| {
         channel[4] != 0
             && i128::from(channel[0] as i32) * i128::from(channel[3])
                 <= i128::from(channel[2] as i32) * i128::from(channel[1])
@@ -188,17 +195,14 @@ struct HeifGainMap {
 const UNSUPPORTED_HEIF: &str = "HEIC／HEIF を読み込めませんでした。";
 const HEIF_DEPTH: &str = "heif-depth";
 
-fn checked_heif(
-    bytes: &[u8],
-) -> Result<
-    (
-        heifer::HeifFile<'_>,
-        heifer::ImageInfo,
-        Option<HeifGainMap>,
-        Option<u32>,
-    ),
-    &'static str,
-> {
+type CheckedHeif<'a> = (
+    heifer::HeifFile<'a>,
+    heifer::ImageInfo,
+    Option<HeifGainMap>,
+    Option<u32>,
+);
+
+fn checked_heif(bytes: &[u8]) -> Result<CheckedHeif<'_>, &'static str> {
     let info = heifer::read_info(bytes).map_err(|_| UNSUPPORTED_HEIF)?;
     let file = heifer::HeifFile::parse(bytes).map_err(|_| UNSUPPORTED_HEIF)?;
     let primary_id = file.primary_id;

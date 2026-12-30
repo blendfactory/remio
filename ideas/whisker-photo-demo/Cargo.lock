@@ -214,6 +214,7 @@ dependencies = [
  "remio-ui",
  "serde",
  "serde_json",
+ "unicode-segmentation",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
